@@ -1,6 +1,7 @@
 use crate::client_common::tools::ToolSpec;
 use crate::error::Result;
 use crate::model_family::ModelFamily;
+use crate::tools::spec::JsonSchema;
 pub use codex_api::common::ResponseEvent;
 use codex_apply_patch::APPLY_PATCH_TOOL_INSTRUCTIONS;
 use codex_protocol::models::ResponseItem;
@@ -178,9 +179,7 @@ fn strip_total_output_header(output: &str) -> Option<(&str, u32)> {
     let remainder = remainder.strip_prefix('\n').unwrap_or(remainder);
     Some((remainder, total_lines))
 }
-
 pub(crate) mod tools {
-    use crate::tools::spec::JsonSchema;
     use serde::Deserialize;
     use serde::Serialize;
 
@@ -234,7 +233,14 @@ pub(crate) mod tools {
         /// `required` and `additional_properties` must be present. All fields in
         /// `properties` must be present in `required`.
         pub(crate) strict: bool,
-        pub(crate) parameters: JsonSchema,
+        pub(crate) parameters: serde_json::Value,
+    }
+}
+
+impl From<JsonSchema> for Value {
+    fn from(schema: JsonSchema) -> Self {
+        serde_json::to_value(schema)
+            .unwrap_or_else(|err| panic!("failed to serialize tool schema: {err}"))
     }
 }
 
@@ -328,7 +334,7 @@ mod tests {
     #[test]
     fn serializes_text_verbosity_when_set() {
         let input: Vec<ResponseItem> = vec![];
-        let tools: Vec<serde_json::Value> = vec![];
+        let tools: Vec<Value> = vec![];
         let req = ResponsesApiRequest {
             model: "gpt-5.1",
             instructions: "i",
@@ -359,7 +365,7 @@ mod tests {
     #[test]
     fn serializes_text_schema_with_strict_format() {
         let input: Vec<ResponseItem> = vec![];
-        let tools: Vec<serde_json::Value> = vec![];
+        let tools: Vec<Value> = vec![];
         let schema = serde_json::json!({
             "type": "object",
             "properties": {
@@ -392,20 +398,20 @@ mod tests {
 
         assert_eq!(
             format.get("name"),
-            Some(&serde_json::Value::String("codex_output_schema".into()))
+            Some(&Value::String("codex_output_schema".into()))
         );
         assert_eq!(
             format.get("type"),
-            Some(&serde_json::Value::String("json_schema".into()))
+            Some(&Value::String("json_schema".into()))
         );
-        assert_eq!(format.get("strict"), Some(&serde_json::Value::Bool(true)));
+        assert_eq!(format.get("strict"), Some(&Value::Bool(true)));
         assert_eq!(format.get("schema"), Some(&schema));
     }
 
     #[test]
     fn omits_text_when_not_set() {
         let input: Vec<ResponseItem> = vec![];
-        let tools: Vec<serde_json::Value> = vec![];
+        let tools: Vec<Value> = vec![];
         let req = ResponsesApiRequest {
             model: "gpt-5.1",
             instructions: "i",
