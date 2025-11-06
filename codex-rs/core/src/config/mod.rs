@@ -15,6 +15,7 @@ use crate::config::types::UriBasedFileOpener;
 use crate::config_loader::ConfigRequirements;
 use crate::config_loader::LoaderOverrides;
 use crate::config_loader::load_config_layers_state;
+use crate::config_loader::merge_toml_values;
 use crate::features::Feature;
 use crate::features::FeatureOverrides;
 use crate::features::Features;
@@ -28,6 +29,7 @@ use crate::project_doc::DEFAULT_PROJECT_DOC_FILENAME;
 use crate::project_doc::LOCAL_PROJECT_DOC_FILENAME;
 use crate::protocol::AskForApproval;
 use crate::protocol::SandboxPolicy;
+use codex_app_server_protocol::ConfigLayerSource;
 use codex_app_server_protocol::Tools;
 use codex_app_server_protocol::UserSavedConfig;
 use codex_protocol::config_types::ForcedLoginMethod;
@@ -346,8 +348,35 @@ impl ConfigBuilder {
         let cli_overrides = cli_overrides.unwrap_or_default();
         let harness_overrides = harness_overrides.unwrap_or_default();
         let loader_overrides = loader_overrides.unwrap_or_default();
-        let config_layer_stack =
+        let mut config_layer_stack =
             load_config_layers_state(&codex_home, &cli_overrides, loader_overrides).await?;
+
+        if let Some(project_value) = load_project_config_as_toml_from_overrides(&harness_overrides)?
+        {
+            let mut user_config = config_layer_stack
+                .get_user_layer()
+                .map(|layer| layer.config.clone())
+                .unwrap_or_else(|| TomlValue::Table(Default::default()));
+            merge_toml_values(&mut user_config, &project_value);
+
+            let user_config_path = if let Some(path) =
+                config_layer_stack
+                    .get_user_layer()
+                    .and_then(|layer| match &layer.name {
+                        ConfigLayerSource::User { file } => Some(file.clone()),
+                        _ => None,
+                    }) {
+                path
+            } else {
+                AbsolutePathBuf::from_absolute_path(codex_home.join(CONFIG_TOML_FILE)).map_err(
+                    |err| std::io::Error::new(std::io::ErrorKind::InvalidData, err.to_string()),
+                )?
+            };
+
+            config_layer_stack =
+                config_layer_stack.with_user_config(&user_config_path, user_config);
+        }
+
         let merged_toml = config_layer_stack.effective_config();
 
         // Note that each layer in ConfigLayerStack should have resolved
@@ -415,6 +444,60 @@ pub async fn load_config_as_toml_with_cli_overrides(
     Ok(cfg)
 }
 
+/// Attempt to load a project-local `.codex/config.toml` using cwd hints from
+/// `ConfigOverrides` (if any). Returns `Ok(Some(toml))` when found and parsed,
+/// `Ok(None)` when missing.
+fn load_project_config_as_toml_from_overrides(
+    overrides: &ConfigOverrides,
+) -> std::io::Result<Option<TomlValue>> {
+    let preliminary_cwd = match overrides.cwd.as_ref() {
+        None => std::env::current_dir()?,
+        Some(path) if path.is_absolute() => path.clone(),
+        Some(path) => {
+            let mut current = std::env::current_dir()?;
+            current.push(path);
+            current
+        }
+    };
+
+    load_project_config_as_toml(&preliminary_cwd)
+}
+
+/// Try to load `.codex/config.toml` from the project directory.
+/// Search order:
+///   1. If inside a git worktree: `<git-root>/.codex/config.toml`
+///   2. Fallback: `<cwd>/.codex/config.toml`
+fn load_project_config_as_toml(cwd: &Path) -> std::io::Result<Option<TomlValue>> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(root) = resolve_root_git_project_for_trust(cwd) {
+        candidates.push(root.join(".codex").join(CONFIG_TOML_FILE));
+    }
+    candidates.push(cwd.join(".codex").join(CONFIG_TOML_FILE));
+
+    for path in candidates {
+        match std::fs::read_to_string(&path) {
+            Ok(contents) => {
+                let value = if contents.trim().is_empty() {
+                    TomlValue::Table(Default::default())
+                } else {
+                    toml::from_str::<TomlValue>(&contents).map_err(|err| {
+                        tracing::error!(
+                            "Failed to parse project .codex/config.toml at {}: {err}",
+                            path.display()
+                        );
+                        std::io::Error::new(std::io::ErrorKind::InvalidData, err)
+                    })?
+                };
+                return Ok(Some(value));
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(err),
+        }
+    }
+
+    Ok(None)
+}
+
 fn deserialize_config_toml_with_base(
     root_value: TomlValue,
     config_base_dir: &Path,
@@ -472,6 +555,48 @@ fn ensure_no_inline_bearer_tokens(value: &TomlValue) -> std::io::Result<()> {
     }
 
     Ok(())
+}
+
+pub fn load_project_mcp_servers(
+    project_root: &Path,
+) -> std::io::Result<BTreeMap<String, McpServerConfig>> {
+    let config_path = project_root.join(".codex").join(CONFIG_TOML_FILE);
+    let contents = match std::fs::read_to_string(&config_path) {
+        Ok(contents) => contents,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(err) => return Err(err),
+    };
+
+    let root_value: TomlValue = if contents.trim().is_empty() {
+        TomlValue::Table(Default::default())
+    } else {
+        toml::from_str(&contents)
+            .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?
+    };
+
+    let Some(servers_value) = root_value.get("mcp_servers") else {
+        return Ok(BTreeMap::new());
+    };
+
+    ensure_no_inline_bearer_tokens(servers_value)?;
+
+    servers_value
+        .clone()
+        .try_into()
+        .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))
+}
+
+pub fn write_project_mcp_servers(
+    project_root: &Path,
+    servers: &BTreeMap<String, McpServerConfig>,
+) -> std::io::Result<()> {
+    use crate::config::edit::ConfigEditsBuilder;
+
+    let codex_dir = project_root.join(".codex");
+    ConfigEditsBuilder::new(&codex_dir)
+        .replace_mcp_servers(servers)
+        .apply_blocking()
+        .map_err(std::io::Error::other)
 }
 
 pub(crate) fn set_project_trust_level_inner(
