@@ -723,6 +723,48 @@ fn ensure_no_inline_bearer_tokens(value: &TomlValue) -> std::io::Result<()> {
     Ok(())
 }
 
+pub fn load_project_mcp_servers(
+    project_root: &Path,
+) -> std::io::Result<BTreeMap<String, McpServerConfig>> {
+    let config_path = project_root.join(".codex").join(CONFIG_TOML_FILE);
+    let contents = match std::fs::read_to_string(&config_path) {
+        Ok(contents) => contents,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(err) => return Err(err),
+    };
+
+    let root_value: TomlValue = if contents.trim().is_empty() {
+        TomlValue::Table(Default::default())
+    } else {
+        toml::from_str(&contents)
+            .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?
+    };
+
+    let Some(servers_value) = root_value.get("mcp_servers") else {
+        return Ok(BTreeMap::new());
+    };
+
+    ensure_no_inline_bearer_tokens(servers_value)?;
+
+    servers_value
+        .clone()
+        .try_into()
+        .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))
+}
+
+pub fn write_project_mcp_servers(
+    project_root: &Path,
+    servers: &BTreeMap<String, McpServerConfig>,
+) -> std::io::Result<()> {
+    use crate::config::edit::ConfigEditsBuilder;
+
+    let codex_dir = project_root.join(".codex");
+    ConfigEditsBuilder::new(&codex_dir)
+        .replace_mcp_servers(servers)
+        .apply_blocking()
+        .map_err(std::io::Error::other)
+}
+
 pub(crate) fn set_project_trust_level_inner(
     doc: &mut DocumentMut,
     project_path: &Path,
