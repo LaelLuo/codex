@@ -42,7 +42,8 @@ fn shell_responses_with_timeout(
 }
 
 fn shell_responses(call_id: &str, command: &str, login: Option<bool>) -> Vec<String> {
-    shell_responses_with_timeout(call_id, command, login, 2_000)
+    let timeout_ms = if cfg!(windows) { 10_000 } else { 2_000 };
+    shell_responses_with_timeout(call_id, command, login, timeout_ms)
 }
 
 async fn shell_command_harness_with(

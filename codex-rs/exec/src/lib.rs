@@ -26,6 +26,7 @@ use codex_core::config::ConfigOverrides;
 use codex_core::config::find_codex_home;
 use codex_core::config::load_config_as_toml_with_cli_overrides;
 use codex_core::config::resolve_oss_provider;
+use codex_core::features::Feature;
 use codex_core::git_info::get_git_repo_root;
 use codex_core::protocol::AskForApproval;
 use codex_core::protocol::Event;
@@ -470,13 +471,19 @@ async fn resolve_resume_path(
     args: &crate::cli::ResumeArgs,
 ) -> anyhow::Result<Option<PathBuf>> {
     if args.last {
-        let default_provider_filter = vec![config.model_provider_id.clone()];
+        let mut provider_filter_vec = Vec::new();
+        let provider_filter = if config.features.enabled(Feature::SessionsAcrossProfiles) {
+            None
+        } else {
+            provider_filter_vec.push(config.model_provider_id.clone());
+            Some(provider_filter_vec.as_slice())
+        };
         match codex_core::RolloutRecorder::list_conversations(
             &config.codex_home,
             1,
             None,
             &[],
-            Some(default_provider_filter.as_slice()),
+            provider_filter,
             &config.model_provider_id,
         )
         .await
