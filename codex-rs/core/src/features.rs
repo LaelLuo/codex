@@ -92,6 +92,8 @@ pub enum Feature {
     Tui2,
     /// Enable discovery and injection of skills.
     Skills,
+    /// Disable provider-based filtering when listing sessions (show sessions across profiles/providers).
+    SessionsAcrossProfiles,
     /// Enforce UTF8 output in Powershell.
     PowershellUtf8,
 }
@@ -402,6 +404,12 @@ pub const FEATURES: &[FeatureSpec] = &[
     FeatureSpec {
         id: Feature::Tui2,
         key: "tui2",
+        stage: Stage::Experimental,
+        default_enabled: false,
+    },
+    FeatureSpec {
+        id: Feature::SessionsAcrossProfiles,
+        key: "sessions_across_profiles",
         stage: Stage::Experimental,
         default_enabled: false,
     },

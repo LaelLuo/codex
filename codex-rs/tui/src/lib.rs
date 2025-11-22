@@ -19,6 +19,7 @@ use codex_core::config::ConfigOverrides;
 use codex_core::config::find_codex_home;
 use codex_core::config::load_config_as_toml_with_cli_overrides;
 use codex_core::config::resolve_oss_provider;
+use codex_core::features::Feature;
 use codex_core::find_conversation_path_by_id_str;
 use codex_core::get_platform_sandbox;
 use codex_core::protocol::AskForApproval;
@@ -450,13 +451,19 @@ async fn run_ratatui_app(
             }
         }
     } else if cli.resume_last {
-        let provider_filter = vec![config.model_provider_id.clone()];
+        let mut provider_filter_vec = Vec::new();
+        let provider_filter = if config.features.enabled(Feature::SessionsAcrossProfiles) {
+            None
+        } else {
+            provider_filter_vec.push(config.model_provider_id.clone());
+            Some(provider_filter_vec.as_slice())
+        };
         match RolloutRecorder::list_conversations(
             &config.codex_home,
             1,
             None,
             INTERACTIVE_SESSION_SOURCES,
-            Some(provider_filter.as_slice()),
+            provider_filter,
             &config.model_provider_id,
         )
         .await
@@ -474,6 +481,7 @@ async fn run_ratatui_app(
             &config.codex_home,
             &config.model_provider_id,
             cli.resume_show_all,
+            config.features.enabled(Feature::SessionsAcrossProfiles),
         )
         .await?
         {
