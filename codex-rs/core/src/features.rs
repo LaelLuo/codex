@@ -92,6 +92,10 @@ pub enum Feature {
     ChildAgentsMd,
     /// Experimental TUI v2 (viewport) implementation.
     Tui2,
+    /// Enable discovery and injection of skills.
+    Skills,
+    /// Disable provider-based filtering when listing sessions (show sessions across profiles/providers).
+    SessionsAcrossProfiles,
     /// Enforce UTF8 output in Powershell.
     PowershellUtf8,
     /// Compress request bodies (zstd) when sending streaming requests to codex-backend.
@@ -365,6 +369,12 @@ pub const FEATURES: &[FeatureSpec] = &[
         default_enabled: false,
     },
     FeatureSpec {
+        id: Feature::Skills,
+        key: "skills",
+        stage: Stage::Experimental,
+        default_enabled: false,
+    },
+    FeatureSpec {
         id: Feature::ApplyPatchFreeform,
         key: "apply_patch_freeform",
         stage: Stage::Experimental,
@@ -431,6 +441,12 @@ pub const FEATURES: &[FeatureSpec] = &[
     FeatureSpec {
         id: Feature::Tui2,
         key: "tui2",
+        stage: Stage::Experimental,
+        default_enabled: false,
+    },
+    FeatureSpec {
+        id: Feature::SessionsAcrossProfiles,
+        key: "sessions_across_profiles",
         stage: Stage::Experimental,
         default_enabled: false,
     },

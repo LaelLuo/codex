@@ -31,7 +31,6 @@ use codex_core::ThreadManager;
 use codex_core::config::Config;
 use codex_core::config::edit::ConfigEdit;
 use codex_core::config::edit::ConfigEditsBuilder;
-#[cfg(target_os = "windows")]
 use codex_core::features::Feature;
 use codex_core::models_manager::manager::RefreshStrategy;
 use codex_core::models_manager::model_presets::HIDE_GPT_5_1_CODEX_MAX_MIGRATION_PROMPT_CONFIG;
@@ -661,6 +660,9 @@ impl App {
                     &self.config.codex_home,
                     &self.config.model_provider_id,
                     false,
+                    self.config
+                        .features
+                        .enabled(Feature::SessionsAcrossProfiles),
                 )
                 .await?
                 {
@@ -734,6 +736,9 @@ impl App {
                     &self.config.codex_home,
                     &self.config.model_provider_id,
                     false,
+                    self.config
+                        .features
+                        .enabled(Feature::SessionsAcrossProfiles),
                 )
                 .await?
                 {
