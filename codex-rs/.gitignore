@@ -6,5 +6,3 @@
 
 # Value of CARGO_TARGET_DIR when using .devcontainer/devcontainer.json.
 /target-arm64/
-
-.cargo/config.toml
