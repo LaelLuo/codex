@@ -107,6 +107,8 @@ pub enum Feature {
     MemoryTool,
     /// Append additional AGENTS.md guidance to user instructions.
     ChildAgentsMd,
+    /// Disable provider-based filtering when listing sessions (show sessions across profiles/providers).
+    SessionsAcrossProfiles,
     /// Enforce UTF8 output in Powershell.
     PowershellUtf8,
     /// Compress request bodies (zstd) when sending streaming requests to codex-backend.
@@ -545,6 +547,16 @@ pub const FEATURES: &[FeatureSpec] = &[
         id: Feature::SkillEnvVarDependencyPrompt,
         key: "skill_env_var_dependency_prompt",
         stage: Stage::UnderDevelopment,
+        default_enabled: false,
+    },
+    FeatureSpec {
+        id: Feature::SessionsAcrossProfiles,
+        key: "sessions_across_profiles",
+        stage: Stage::Experimental {
+            name: "Sessions across profiles",
+            menu_description: "List sessions across all providers/profiles when resuming or forking.",
+            announcement: "NEW: Resume/fork can now list sessions across profiles. Enable in /experimental and restart Codex!",
+        },
         default_enabled: false,
     },
     FeatureSpec {

@@ -30,6 +30,7 @@ use codex_core::config::load_config_as_toml_with_cli_overrides;
 use codex_core::config::resolve_oss_provider;
 use codex_core::config_loader::ConfigLoadError;
 use codex_core::config_loader::format_config_error_with_source;
+use codex_core::features::Feature;
 use codex_core::git_info::get_git_repo_root;
 use codex_core::models_manager::manager::RefreshStrategy;
 use codex_core::protocol::AskForApproval;
@@ -625,11 +626,17 @@ async fn resolve_resume_path(
     args: &crate::cli::ResumeArgs,
 ) -> anyhow::Result<Option<PathBuf>> {
     if args.last {
-        let default_provider_filter = vec![config.model_provider_id.clone()];
         let filter_cwd = if args.all {
             None
         } else {
             Some(config.cwd.as_path())
+        };
+        let mut provider_filter_vec = Vec::new();
+        let provider_filter = if config.features.enabled(Feature::SessionsAcrossProfiles) {
+            None
+        } else {
+            provider_filter_vec.push(config.model_provider_id.clone());
+            Some(provider_filter_vec.as_slice())
         };
         match codex_core::RolloutRecorder::find_latest_thread_path(
             &config.codex_home,
@@ -637,7 +644,7 @@ async fn resolve_resume_path(
             None,
             codex_core::ThreadSortKey::UpdatedAt,
             &[],
-            Some(default_provider_filter.as_slice()),
+            provider_filter,
             &config.model_provider_id,
             filter_cwd,
         )

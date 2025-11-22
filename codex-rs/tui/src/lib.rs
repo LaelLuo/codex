@@ -27,6 +27,7 @@ use codex_core::config_loader::CloudRequirementsLoader;
 use codex_core::config_loader::ConfigLoadError;
 use codex_core::config_loader::format_config_error_with_source;
 use codex_core::default_client::set_default_client_residency_requirement;
+use codex_core::features::Feature;
 use codex_core::find_thread_path_by_id_str;
 use codex_core::find_thread_path_by_name_str;
 use codex_core::path_utils;
@@ -550,14 +551,23 @@ async fn run_ratatui_app(
                 None => return missing_session_exit(id_str, "fork"),
             }
         } else if cli.fork_last {
-            let provider_filter = vec![config.model_provider_id.clone()];
+            let mut provider_filter_vec = Vec::new();
+            let provider_filter = if config
+                .features
+                .enabled(Feature::SessionsAcrossProfiles)
+            {
+                None
+            } else {
+                provider_filter_vec.push(config.model_provider_id.clone());
+                Some(provider_filter_vec.as_slice())
+            };
             match RolloutRecorder::list_threads(
                 &config.codex_home,
                 1,
                 None,
                 ThreadSortKey::UpdatedAt,
                 INTERACTIVE_SESSION_SOURCES,
-                Some(provider_filter.as_slice()),
+                provider_filter,
                 &config.model_provider_id,
             )
             .await
@@ -575,6 +585,7 @@ async fn run_ratatui_app(
                 &config.codex_home,
                 &config.model_provider_id,
                 cli.fork_show_all,
+                config.features.enabled(Feature::SessionsAcrossProfiles),
             )
             .await?
             {
@@ -606,7 +617,13 @@ async fn run_ratatui_app(
             None => return missing_session_exit(id_str, "resume"),
         }
     } else if cli.resume_last {
-        let provider_filter = vec![config.model_provider_id.clone()];
+        let mut provider_filter_vec = Vec::new();
+        let provider_filter = if config.features.enabled(Feature::SessionsAcrossProfiles) {
+            None
+        } else {
+            provider_filter_vec.push(config.model_provider_id.clone());
+            Some(provider_filter_vec.as_slice())
+        };
         let filter_cwd = if cli.resume_show_all {
             None
         } else {
@@ -618,7 +635,7 @@ async fn run_ratatui_app(
             None,
             ThreadSortKey::UpdatedAt,
             INTERACTIVE_SESSION_SOURCES,
-            Some(provider_filter.as_slice()),
+            provider_filter,
             &config.model_provider_id,
             filter_cwd,
         )
@@ -633,6 +650,7 @@ async fn run_ratatui_app(
             &config.codex_home,
             &config.model_provider_id,
             cli.resume_show_all,
+            config.features.enabled(Feature::SessionsAcrossProfiles),
         )
         .await?
         {
