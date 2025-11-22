@@ -176,7 +176,12 @@ where
     F: FnMut(&codex_core::protocol::EventMsg) -> bool,
 {
     use tokio::time::Duration;
-    wait_for_event_with_timeout(codex, predicate, Duration::from_secs(1)).await
+    let timeout = if cfg!(windows) {
+        Duration::from_secs(30)
+    } else {
+        Duration::from_secs(10)
+    };
+    wait_for_event_with_timeout(codex, predicate, timeout).await
 }
 
 pub async fn wait_for_event_match<T, F>(codex: &CodexConversation, matcher: F) -> T

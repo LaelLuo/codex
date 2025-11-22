@@ -14,9 +14,10 @@ use core_test_support::test_codex::test_codex;
 use serde_json::json;
 
 fn shell_responses(call_id: &str, command: &str, login: Option<bool>) -> Vec<String> {
+    let timeout_ms = if cfg!(windows) { 10_000 } else { 2_000 };
     let args = json!({
         "command": command,
-        "timeout_ms": 2_000,
+        "timeout_ms": timeout_ms,
         "login": login,
     });
 

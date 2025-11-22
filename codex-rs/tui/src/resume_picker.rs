@@ -72,6 +72,7 @@ pub async fn run_resume_picker(
     codex_home: &Path,
     default_provider: &str,
     show_all: bool,
+    sessions_across_profiles: bool,
 ) -> Result<ResumeSelection> {
     let alt = AltScreenGuard::enter(tui);
     let (bg_tx, bg_rx) = mpsc::unbounded_channel();
@@ -84,16 +85,24 @@ pub async fn run_resume_picker(
     };
 
     let loader_tx = bg_tx.clone();
+    let loader_sessions_across_profiles = sessions_across_profiles;
     let page_loader: PageLoader = Arc::new(move |request: PageLoadRequest| {
         let tx = loader_tx.clone();
+        let sessions_across_profiles = loader_sessions_across_profiles;
         tokio::spawn(async move {
-            let provider_filter = vec![request.default_provider.clone()];
+            let mut provider_filter_vec = Vec::new();
+            let provider_filter = if sessions_across_profiles {
+                None
+            } else {
+                provider_filter_vec.push(request.default_provider.clone());
+                Some(provider_filter_vec.as_slice())
+            };
             let page = RolloutRecorder::list_conversations(
                 &request.codex_home,
                 PAGE_SIZE,
                 request.cursor.as_ref(),
                 INTERACTIVE_SESSION_SOURCES,
-                Some(provider_filter.as_slice()),
+                provider_filter,
                 request.default_provider.as_str(),
             )
             .await;
