@@ -221,6 +221,7 @@ web_search_request = false
 experimental_sandbox_command_assessment = false
 ghost_commit = false
 enable_experimental_windows_sandbox = false
+sessions_across_profiles = false
 
 ################################################################################
 # Experimental toggles (legacy; prefer [features])

@@ -72,6 +72,7 @@ pub async fn run_resume_picker(
     codex_home: &Path,
     default_provider: &str,
     show_all: bool,
+    sessions_across_profiles: bool,
 ) -> Result<ResumeSelection> {
     let alt = AltScreenGuard::enter(tui);
     let (bg_tx, bg_rx) = mpsc::unbounded_channel();
@@ -84,16 +85,24 @@ pub async fn run_resume_picker(
     };
 
     let loader_tx = bg_tx.clone();
+    let loader_sessions_across_profiles = sessions_across_profiles;
     let page_loader: PageLoader = Arc::new(move |request: PageLoadRequest| {
         let tx = loader_tx.clone();
+        let sessions_across_profiles = loader_sessions_across_profiles;
         tokio::spawn(async move {
-            let provider_filter = vec![request.default_provider.clone()];
+            let mut provider_filter_vec = Vec::new();
+            let provider_filter = if sessions_across_profiles {
+                None
+            } else {
+                provider_filter_vec.push(request.default_provider.clone());
+                Some(provider_filter_vec.as_slice())
+            };
             let page = RolloutRecorder::list_conversations(
                 &request.codex_home,
                 PAGE_SIZE,
                 request.cursor.as_ref(),
                 INTERACTIVE_SESSION_SOURCES,
-                Some(provider_filter.as_slice()),
+                provider_filter,
                 request.default_provider.as_str(),
             )
             .await;
@@ -112,6 +121,7 @@ pub async fn run_resume_picker(
         default_provider.clone(),
         show_all,
         filter_cwd,
+        sessions_across_profiles,
     );
     state.load_initial_page().await?;
     state.request_frame();
@@ -189,6 +199,7 @@ struct PickerState {
     default_provider: String,
     show_all: bool,
     filter_cwd: Option<PathBuf>,
+    sessions_across_profiles: bool,
 }
 
 struct PaginationState {
@@ -258,6 +269,7 @@ impl PickerState {
         default_provider: String,
         show_all: bool,
         filter_cwd: Option<PathBuf>,
+        sessions_across_profiles: bool,
     ) -> Self {
         Self {
             codex_home,
@@ -282,6 +294,7 @@ impl PickerState {
             default_provider,
             show_all,
             filter_cwd,
+            sessions_across_profiles,
         }
     }
 
@@ -360,13 +373,19 @@ impl PickerState {
     }
 
     async fn load_initial_page(&mut self) -> Result<()> {
-        let provider_filter = vec![self.default_provider.clone()];
+        let mut provider_filter_vec = Vec::new();
+        let provider_filter = if self.sessions_across_profiles {
+            None
+        } else {
+            provider_filter_vec.push(self.default_provider.clone());
+            Some(provider_filter_vec.as_slice())
+        };
         let page = RolloutRecorder::list_conversations(
             &self.codex_home,
             PAGE_SIZE,
             None,
             INTERACTIVE_SESSION_SOURCES,
-            Some(provider_filter.as_slice()),
+            provider_filter,
             self.default_provider.as_str(),
         )
         .await?;
@@ -1217,6 +1236,7 @@ mod tests {
             String::from("openai"),
             true,
             None,
+            false,
         );
 
         let now = Utc::now();
@@ -1285,6 +1305,7 @@ mod tests {
             String::from("openai"),
             true,
             None,
+            false,
         );
 
         state.reset_pagination();
@@ -1353,6 +1374,7 @@ mod tests {
             String::from("openai"),
             true,
             None,
+            false,
         );
         state.reset_pagination();
         state.ingest_page(page(
@@ -1384,6 +1406,7 @@ mod tests {
             String::from("openai"),
             true,
             None,
+            false,
         );
 
         let mut items = Vec::new();
@@ -1434,6 +1457,7 @@ mod tests {
             String::from("openai"),
             true,
             None,
+            false,
         );
 
         let mut items = Vec::new();
@@ -1480,6 +1504,7 @@ mod tests {
             String::from("openai"),
             true,
             None,
+            false,
         );
         state.reset_pagination();
         state.ingest_page(page(
