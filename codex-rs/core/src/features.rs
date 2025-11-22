@@ -51,6 +51,8 @@ pub enum Feature {
     ShellTool,
     /// Allow model to call multiple tools in parallel (only for models supporting it).
     ParallelToolCalls,
+    /// Disable provider-based filtering when listing sessions (show sessions across profiles/providers).
+    SessionsAcrossProfiles,
 }
 
 impl Feature {
@@ -325,5 +327,11 @@ pub const FEATURES: &[FeatureSpec] = &[
         key: "shell_tool",
         stage: Stage::Stable,
         default_enabled: true,
+    },
+    FeatureSpec {
+        id: Feature::SessionsAcrossProfiles,
+        key: "sessions_across_profiles",
+        stage: Stage::Experimental,
+        default_enabled: false,
     },
 ];

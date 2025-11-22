@@ -51,6 +51,7 @@ Supported features:
 | `experimental_sandbox_command_assessment` |  false  | Experimental | Enable model-based sandbox risk assessment           |
 | `ghost_commit`                            |  false  | Experimental | Create a ghost commit each turn                      |
 | `enable_experimental_windows_sandbox`     |  false  | Experimental | Use the Windows restricted-token sandbox             |
+| `sessions_across_profiles`                |  false  | Experimental | List sessions across profiles/providers when resuming or listing conversations |
 
 Notes:
 
