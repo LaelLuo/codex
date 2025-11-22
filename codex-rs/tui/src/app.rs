@@ -1351,6 +1351,7 @@ impl App {
                     &self.config.codex_home,
                     &self.config.model_provider_id,
                     false,
+                    true,
                 )
                 .await?
                 {
