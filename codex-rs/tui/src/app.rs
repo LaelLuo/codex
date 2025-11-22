@@ -547,6 +547,17 @@ impl App {
                     self.config.model_family = family;
                 }
             }
+            AppEvent::UpdateModelProvider(provider_id) => {
+                self.chat_widget.set_model_provider(&provider_id);
+                if let Some(provider) = self.config.model_providers.get(&provider_id) {
+                    self.config.model_provider_id = provider_id;
+                    self.config.model_provider = provider.clone();
+                } else {
+                    tracing::warn!(
+                        "unknown model provider id in UpdateModelProvider: {provider_id}"
+                    );
+                }
+            }
             AppEvent::OpenReasoningPopup { model } => {
                 self.chat_widget.open_reasoning_popup(model);
             }
@@ -612,6 +623,7 @@ impl App {
                                         model: None,
                                         effort: None,
                                         summary: None,
+                                        model_provider_id: None,
                                     },
                                 ));
                                 self.app_event_tx

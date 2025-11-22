@@ -2477,6 +2477,7 @@ impl CodexMessageProcessor {
                     model: params.model,
                     effort: params.effort.map(Some),
                     summary: params.summary,
+                    model_provider_id: None,
                 })
                 .await;
         }
