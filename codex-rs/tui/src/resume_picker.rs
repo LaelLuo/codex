@@ -253,6 +253,9 @@ impl SearchState {
 #[derive(Clone)]
 struct Row {
     path: PathBuf,
+    /// Optional human-readable session title loaded from SessionMeta.
+    /// Falls back to `preview` when not set.
+    title: Option<String>,
     preview: String,
     created_at: Option<DateTime<Utc>>,
     updated_at: Option<DateTime<Utc>>,
@@ -458,7 +461,15 @@ impl PickerState {
         } else {
             let q = self.query.to_lowercase();
             self.filtered_rows = base_iter
-                .filter(|r| r.preview.to_lowercase().contains(&q))
+                .filter(|r| {
+                    let in_preview = r.preview.to_lowercase().contains(&q);
+                    let in_title = r
+                        .title
+                        .as_ref()
+                        .map(|t| t.to_lowercase())
+                        .is_some_and(|t| t.contains(&q));
+                    in_preview || in_title
+                })
                 .cloned()
                 .collect();
         }
@@ -652,7 +663,7 @@ fn head_to_row(item: &ConversationItem) -> Row {
         .and_then(parse_timestamp_str)
         .or(created_at);
 
-    let (cwd, git_branch) = extract_session_meta_from_head(&item.head);
+    let (cwd, git_branch, title) = extract_session_meta_from_head(&item.head);
     let preview = preview_from_head(&item.head)
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
@@ -660,6 +671,7 @@ fn head_to_row(item: &ConversationItem) -> Row {
 
     Row {
         path: item.path.clone(),
+        title,
         preview,
         created_at,
         updated_at,
@@ -668,15 +680,24 @@ fn head_to_row(item: &ConversationItem) -> Row {
     }
 }
 
-fn extract_session_meta_from_head(head: &[serde_json::Value]) -> (Option<PathBuf>, Option<String>) {
+fn extract_session_meta_from_head(
+    head: &[serde_json::Value],
+) -> (Option<PathBuf>, Option<String>, Option<String>) {
     for value in head {
         if let Ok(meta_line) = serde_json::from_value::<SessionMetaLine>(value.clone()) {
             let cwd = Some(meta_line.meta.cwd);
             let git_branch = meta_line.git.and_then(|git| git.branch);
-            return (cwd, git_branch);
+            let title = meta_line
+                .meta
+                .title
+                .as_ref()
+                .map(|t| t.trim())
+                .filter(|t| !t.is_empty())
+                .map(std::string::ToString::to_string);
+            return (cwd, git_branch, title);
         }
     }
-    (None, None)
+    (None, None, None)
 }
 
 fn paths_match(a: &Path, b: &Path) -> bool {
@@ -851,7 +872,8 @@ fn render_list(
         if add_leading_gap {
             preview_width = preview_width.saturating_sub(2);
         }
-        let preview = truncate_text(&row.preview, preview_width);
+        let label = row.title.as_deref().unwrap_or(&row.preview);
+        let preview = truncate_text(label, preview_width);
         let mut spans: Vec<Span> = vec![marker];
         if let Some(updated) = updated_span {
             spans.push(updated);
@@ -1215,6 +1237,7 @@ mod tests {
         let rows = vec![
             Row {
                 path: PathBuf::from("/tmp/a.jsonl"),
+                title: None,
                 preview: String::from("Fix resume picker timestamps"),
                 created_at: Some(now - Duration::minutes(16)),
                 updated_at: Some(now - Duration::seconds(42)),
@@ -1223,6 +1246,7 @@ mod tests {
             },
             Row {
                 path: PathBuf::from("/tmp/b.jsonl"),
+                title: None,
                 preview: String::from("Investigate lazy pagination cap"),
                 created_at: Some(now - Duration::hours(1)),
                 updated_at: Some(now - Duration::minutes(35)),
@@ -1231,6 +1255,7 @@ mod tests {
             },
             Row {
                 path: PathBuf::from("/tmp/c.jsonl"),
+                title: None,
                 preview: String::from("Explain the codebase"),
                 created_at: Some(now - Duration::hours(2)),
                 updated_at: Some(now - Duration::hours(2)),
