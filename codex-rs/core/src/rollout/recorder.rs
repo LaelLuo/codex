@@ -329,6 +329,7 @@ impl RolloutRecorder {
                         } else {
                             Some(dynamic_tools)
                         },
+                        title: None,
                     }),
                 )
             }

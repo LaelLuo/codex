@@ -138,6 +138,12 @@ pub struct ConversationSummary {
     pub conversation_id: ThreadId,
     pub path: PathBuf,
     pub preview: String,
+    /// Optional human-readable title for the conversation.
+    ///
+    /// When not set, clients should fall back to `preview`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub title: Option<String>,
     pub timestamp: Option<String>,
     pub updated_at: Option<String>,
     pub model_provider: String,

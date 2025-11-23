@@ -63,6 +63,13 @@
             "null"
           ]
         },
+        "title": {
+          "description": "Optional human-readable title for the conversation.\n\nWhen not set, clients should fall back to `preview`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "updatedAt": {
           "type": [
             "string",

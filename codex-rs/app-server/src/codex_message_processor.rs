@@ -5535,6 +5535,7 @@ async fn summary_from_thread_list_item(
             conversation_id: thread_id,
             path: it.path,
             preview: it.first_user_message.unwrap_or_default(),
+            title: None,
             timestamp,
             updated_at,
             model_provider,
@@ -5605,6 +5606,7 @@ fn summary_from_state_db_metadata(
         conversation_id,
         path,
         preview,
+        title: None,
         timestamp: Some(timestamp),
         updated_at: Some(updated_at),
         model_provider,
@@ -5667,6 +5669,14 @@ pub(crate) async fn read_summary_from_rollout(
         .clone()
         .unwrap_or_else(|| fallback_provider.to_string());
     let git_info = git.as_ref().map(map_git_info);
+    let title = session_meta.title.as_ref().and_then(|t| {
+        let trimmed = t.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
+    });
     let updated_at = updated_at.or_else(|| timestamp.clone());
 
     Ok(ConversationSummary {
@@ -5675,6 +5685,7 @@ pub(crate) async fn read_summary_from_rollout(
         updated_at,
         path: path.to_path_buf(),
         preview: String::new(),
+        title,
         model_provider,
         cwd: session_meta.cwd,
         cli_version: session_meta.cli_version,
@@ -5699,6 +5710,24 @@ pub(crate) async fn read_event_msgs_from_rollout(
             _ => None,
         })
         .collect())
+}
+
+fn derive_session_title(session_meta: &SessionMeta, preview: &str) -> Option<String> {
+    if let Some(existing) = session_meta
+        .title
+        .as_ref()
+        .map(|t| t.trim())
+        .filter(|t| !t.is_empty())
+    {
+        return Some(existing.to_string());
+    }
+
+    let trimmed = preview.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
 }
 
 fn extract_conversation_summary(
@@ -5732,6 +5761,7 @@ fn extract_conversation_summary(
         .model_provider
         .clone()
         .unwrap_or_else(|| fallback_provider.to_string());
+    let title = derive_session_title(session_meta, preview);
     let git_info = git.map(map_git_info);
     let updated_at = updated_at.or_else(|| timestamp.clone());
 
@@ -5741,6 +5771,7 @@ fn extract_conversation_summary(
         updated_at,
         path,
         preview: preview.to_string(),
+        title,
         model_provider,
         cwd: session_meta.cwd.clone(),
         cli_version: session_meta.cli_version.clone(),
@@ -5799,6 +5830,7 @@ pub(crate) fn summary_to_thread(summary: ConversationSummary) -> Thread {
         conversation_id,
         path,
         preview,
+        title: _,
         timestamp,
         updated_at,
         model_provider,
@@ -5913,6 +5945,7 @@ mod tests {
             updated_at: timestamp,
             path,
             preview: "Count to 5".to_string(),
+            title: Some("Count to 5".to_string()),
             model_provider: "test-provider".to_string(),
             cwd: PathBuf::from("/"),
             cli_version: "0.0.0".to_string(),
@@ -5969,6 +6002,8 @@ mod tests {
             updated_at: Some("2025-09-05T16:53:11Z".to_string()),
             path: path.clone(),
             preview: String::new(),
+            // No user message in the rollout; title stays unset.
+            title: None,
             model_provider: "fallback".to_string(),
             cwd: PathBuf::new(),
             cli_version: String::new(),
