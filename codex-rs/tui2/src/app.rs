@@ -1610,6 +1610,7 @@ impl App {
                                         model: None,
                                         effort: None,
                                         summary: None,
+                                        model_provider_id: None,
                                     },
                                 ));
                                 self.app_event_tx

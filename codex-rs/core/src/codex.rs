@@ -256,6 +256,7 @@ impl Codex {
         }
         let model = models_manager.get_model(&config.model, &config).await;
         let session_configuration = SessionConfiguration {
+            provider_id: config.model_provider_id.clone(),
             provider: config.model_provider.clone(),
             model: model.clone(),
             model_reasoning_effort: config.model_reasoning_effort,
@@ -392,7 +393,10 @@ impl TurnContext {
 
 #[derive(Clone)]
 pub(crate) struct SessionConfiguration {
-    /// Provider identifier ("openai", "openrouter", ...).
+    /// Provider identifier key ("openai", "openrouter", ...).
+    provider_id: String,
+
+    /// Provider metadata used when constructing the model client.
     provider: ModelProviderInfo,
 
     /// If not specified, server will use its default model.
@@ -454,6 +458,18 @@ impl SessionConfiguration {
         if let Some(cwd) = updates.cwd.clone() {
             next_configuration.cwd = cwd;
         }
+        if let Some(provider_id) = updates.model_provider_id.as_ref() {
+            if let Some(provider) = self
+                .original_config_do_not_use
+                .model_providers
+                .get(provider_id)
+            {
+                next_configuration.provider_id = provider_id.clone();
+                next_configuration.provider = provider.clone();
+            } else {
+                tracing::warn!("unknown model provider id in session update: {provider_id}");
+            }
+        }
         Ok(next_configuration)
     }
 }
@@ -466,6 +482,7 @@ pub(crate) struct SessionSettingsUpdate {
     pub(crate) model: Option<String>,
     pub(crate) reasoning_effort: Option<Option<ReasoningEffortConfig>>,
     pub(crate) reasoning_summary: Option<ReasoningSummaryConfig>,
+    pub(crate) model_provider_id: Option<String>,
     pub(crate) final_output_json_schema: Option<Option<Value>>,
 }
 
@@ -1611,6 +1628,7 @@ async fn submission_loop(sess: Arc<Session>, config: Arc<Config>, rx_sub: Receiv
                 model,
                 effort,
                 summary,
+                model_provider_id,
             } => {
                 handlers::override_turn_context(
                     &sess,
@@ -1622,6 +1640,7 @@ async fn submission_loop(sess: Arc<Session>, config: Arc<Config>, rx_sub: Receiv
                         model,
                         reasoning_effort: effort,
                         reasoning_summary: summary,
+                        model_provider_id,
                         ..Default::default()
                     },
                 )
@@ -1774,6 +1793,7 @@ mod handlers {
                     model: Some(model),
                     reasoning_effort: Some(effort),
                     reasoning_summary: Some(summary),
+                    model_provider_id: None,
                     final_output_json_schema: Some(final_output_json_schema),
                 },
             ),
@@ -2955,6 +2975,7 @@ mod tests {
         let config = Arc::new(config);
         let model = ModelsManager::get_model_offline(config.model.as_deref());
         let session_configuration = SessionConfiguration {
+            provider_id: config.model_provider_id.clone(),
             provider: config.model_provider.clone(),
             model,
             model_reasoning_effort: config.model_reasoning_effort,
@@ -3021,6 +3042,7 @@ mod tests {
         let config = Arc::new(config);
         let model = ModelsManager::get_model_offline(config.model.as_deref());
         let session_configuration = SessionConfiguration {
+            provider_id: config.model_provider_id.clone(),
             provider: config.model_provider.clone(),
             model,
             model_reasoning_effort: config.model_reasoning_effort,
@@ -3228,6 +3250,7 @@ mod tests {
         let exec_policy = ExecPolicyManager::default();
         let model = ModelsManager::get_model_offline(config.model.as_deref());
         let session_configuration = SessionConfiguration {
+            provider_id: config.model_provider_id.clone(),
             provider: config.model_provider.clone(),
             model,
             model_reasoning_effort: config.model_reasoning_effort,
@@ -3315,6 +3338,7 @@ mod tests {
         let exec_policy = ExecPolicyManager::default();
         let model = ModelsManager::get_model_offline(config.model.as_deref());
         let session_configuration = SessionConfiguration {
+            provider_id: config.model_provider_id.clone(),
             provider: config.model_provider.clone(),
             model,
             model_reasoning_effort: config.model_reasoning_effort,

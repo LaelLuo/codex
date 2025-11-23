@@ -142,6 +142,10 @@ pub enum Op {
         /// Updated reasoning summary preference (honored only for reasoning-capable models).
         #[serde(skip_serializing_if = "Option::is_none")]
         summary: Option<ReasoningSummaryConfig>,
+
+        /// Updated model provider identifier (e.g. "openai", "openai-chat-completions").
+        #[serde(skip_serializing_if = "Option::is_none")]
+        model_provider_id: Option<String>,
     },
 
     /// Approve a command execution
