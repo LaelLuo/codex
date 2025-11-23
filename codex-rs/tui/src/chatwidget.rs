@@ -54,6 +54,8 @@ use codex_core::protocol::WebSearchBeginEvent;
 use codex_core::protocol::WebSearchEndEvent;
 use codex_protocol::ConversationId;
 use codex_protocol::parse_command::ParsedCommand;
+use codex_protocol::protocol::RolloutItem;
+use codex_protocol::protocol::RolloutLine;
 use codex_protocol::user_input::UserInput;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
@@ -404,6 +406,52 @@ impl ChatWidget {
             self.current_rollout_path.clone(),
         );
         self.bottom_pane.show_selection_view(params);
+        self.request_redraw();
+    }
+
+    pub(crate) fn open_title_prompt(&mut self) {
+        let Some(path) = self.rollout_path() else {
+            self.add_info_message("Rollout path is not available yet.".to_string(), None);
+            return;
+        };
+
+        let tx = self.app_event_tx.clone();
+        let view = CustomPromptView::new(
+            "Set session title".to_string(),
+            "Type a title and press Enter".to_string(),
+            None,
+            Box::new(move |prompt: String| {
+                let trimmed = prompt.trim().to_string();
+                if trimmed.is_empty() {
+                    return;
+                }
+                let path = path.clone();
+                let tx = tx.clone();
+                tokio::spawn(async move {
+                    match rewrite_session_title(&path, &trimmed).await {
+                        Ok(()) => {
+                            tx.send(AppEvent::InsertHistoryCell(Box::new(
+                                history_cell::new_info_event(
+                                    format!(
+                                        "Session title updated to \"{}\"",
+                                        truncate_text(&trimmed, 80)
+                                    ),
+                                    None,
+                                ),
+                            )));
+                        }
+                        Err(err) => {
+                            tx.send(AppEvent::InsertHistoryCell(Box::new(
+                                history_cell::new_error_event(format!(
+                                    "Failed to update session title: {err}"
+                                )),
+                            )));
+                        }
+                    }
+                });
+            }),
+        );
+        self.bottom_pane.show_view(Box::new(view));
         self.request_redraw();
     }
 
@@ -1422,6 +1470,17 @@ impl ChatWidget {
             }
             SlashCommand::Undo => {
                 self.app_event_tx.send(AppEvent::CodexOp(Op::Undo));
+            }
+            SlashCommand::Title => {
+                if self.bottom_pane.is_task_running() {
+                    self.add_info_message(
+                        "Cannot rename the session while a task is running; wait for it to complete and try again."
+                            .to_string(),
+                        None,
+                    );
+                } else {
+                    self.open_title_prompt();
+                }
             }
             SlashCommand::Diff => {
                 self.add_diff_in_progress();
@@ -3053,6 +3112,74 @@ impl Renderable for ChatWidget {
     fn cursor_pos(&self, area: Rect) -> Option<(u16, u16)> {
         self.as_renderable().cursor_pos(area)
     }
+}
+
+async fn rewrite_session_title(path: &Path, title: &str) -> std::io::Result<()> {
+    use std::io::Error;
+    use std::io::ErrorKind;
+    use tokio::fs;
+    use tokio::io::AsyncWriteExt;
+
+    let text = fs::read_to_string(path).await?;
+    if text.is_empty() {
+        return Err(Error::new(
+            ErrorKind::Other,
+            "rollout file is empty; cannot set title",
+        ));
+    }
+
+    let mut parts = text.splitn(2, '\n');
+    let first = parts.next().unwrap_or("");
+    let rest = parts.next().unwrap_or("");
+
+    let trimmed = first.trim();
+    if trimmed.is_empty() {
+        return Err(Error::new(
+            ErrorKind::Other,
+            "rollout header is empty; cannot set title",
+        ));
+    }
+
+    let mut line: RolloutLine = serde_json::from_str(trimmed).map_err(|e| {
+        Error::new(
+            ErrorKind::Other,
+            format!("failed to parse rollout header as JSON: {e}"),
+        )
+    })?;
+
+    match &mut line.item {
+        RolloutItem::SessionMeta(meta_line) => {
+            meta_line.meta.title = Some(title.to_string());
+        }
+        _ => {
+            return Err(Error::new(
+                ErrorKind::Other,
+                "first rollout line is not session_meta; cannot set title",
+            ));
+        }
+    }
+
+    let mut new_header = serde_json::to_string(&line).map_err(|e| {
+        Error::new(
+            ErrorKind::Other,
+            format!("failed to serialize updated rollout header: {e}"),
+        )
+    })?;
+    new_header.push('\n');
+
+    let mut new_text = String::new();
+    new_text.push_str(&new_header);
+    new_text.push_str(rest);
+
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(path)
+        .await?;
+    file.write_all(new_text.as_bytes()).await?;
+    file.flush().await?;
+
+    Ok(())
 }
 
 enum Notification {
