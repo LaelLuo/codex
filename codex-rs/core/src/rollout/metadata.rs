@@ -465,6 +465,7 @@ mod tests {
             model_provider: Some("openai".to_string()),
             base_instructions: None,
             dynamic_tools: None,
+            title: None,
         };
         let session_meta_line = SessionMetaLine {
             meta: session_meta,
@@ -609,6 +610,7 @@ mod tests {
             model_provider: Some("test-provider".to_string()),
             base_instructions: None,
             dynamic_tools: None,
+            title: None,
         };
         let session_meta_line = SessionMetaLine {
             meta: session_meta,

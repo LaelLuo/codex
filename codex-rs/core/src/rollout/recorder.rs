@@ -331,6 +331,7 @@ impl RolloutRecorder {
                     } else {
                         Some(dynamic_tools)
                     },
+                    title: None,
                 };
 
                 (None, Some(log_file_info), path, Some(session_meta))
