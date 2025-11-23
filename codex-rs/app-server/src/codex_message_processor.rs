@@ -3407,18 +3407,45 @@ async fn read_summary_from_rollout(
         .clone()
         .unwrap_or_else(|| fallback_provider.to_string());
     let git_info = git.as_ref().map(map_git_info);
+    let title = session_meta.title.as_ref().and_then(|t| {
+        let trimmed = t.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
+    });
 
     Ok(ConversationSummary {
         conversation_id: session_meta.id,
         timestamp,
         path: path.to_path_buf(),
         preview: String::new(),
+        title,
         model_provider,
         cwd: session_meta.cwd,
         cli_version: session_meta.cli_version,
         source: session_meta.source,
         git_info,
     })
+}
+
+fn derive_session_title(session_meta: &SessionMeta, preview: &str) -> Option<String> {
+    if let Some(existing) = session_meta
+        .title
+        .as_ref()
+        .map(|t| t.trim())
+        .filter(|t| !t.is_empty())
+    {
+        return Some(existing.to_string());
+    }
+
+    let trimmed = preview.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
 }
 
 fn extract_conversation_summary(
@@ -3451,6 +3478,7 @@ fn extract_conversation_summary(
         .model_provider
         .clone()
         .unwrap_or_else(|| fallback_provider.to_string());
+    let title = derive_session_title(session_meta, preview);
     let git_info = git.map(map_git_info);
 
     Some(ConversationSummary {
@@ -3458,6 +3486,7 @@ fn extract_conversation_summary(
         timestamp,
         path,
         preview: preview.to_string(),
+        title,
         model_provider,
         cwd: session_meta.cwd.clone(),
         cli_version: session_meta.cli_version.clone(),
@@ -3487,6 +3516,7 @@ fn summary_to_thread(summary: ConversationSummary) -> Thread {
         conversation_id,
         path,
         preview,
+        title: _,
         timestamp,
         model_provider,
         cwd,
@@ -3570,6 +3600,7 @@ mod tests {
             timestamp,
             path,
             preview: "Count to 5".to_string(),
+            title: Some("Count to 5".to_string()),
             model_provider: "test-provider".to_string(),
             cwd: PathBuf::from("/"),
             cli_version: "0.0.0".to_string(),
@@ -3618,6 +3649,8 @@ mod tests {
             timestamp: Some(timestamp),
             path: path.clone(),
             preview: String::new(),
+            // No user message in the rollout; title stays unset.
+            title: None,
             model_provider: "fallback".to_string(),
             cwd: PathBuf::new(),
             cli_version: String::new(),
