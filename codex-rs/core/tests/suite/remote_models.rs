@@ -209,6 +209,7 @@ async fn remote_models_remote_model_uses_unified_exec() -> Result<()> {
             summary: None,
             collaboration_mode: None,
             personality: None,
+            model_provider_id: None,
         })
         .await?;
 
@@ -440,6 +441,7 @@ async fn remote_models_apply_remote_base_instructions() -> Result<()> {
             summary: None,
             collaboration_mode: None,
             personality: None,
+            model_provider_id: None,
         })
         .await?;
 
