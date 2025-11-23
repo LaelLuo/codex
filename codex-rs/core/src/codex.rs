@@ -377,6 +377,7 @@ impl Codex {
             },
         };
         let session_configuration = SessionConfiguration {
+            provider_id: config.model_provider_id.clone(),
             provider: config.model_provider.clone(),
             collaboration_mode,
             model_reasoning_summary: config.model_reasoning_summary,
@@ -614,7 +615,10 @@ impl TurnContext {
 
 #[derive(Clone)]
 pub(crate) struct SessionConfiguration {
-    /// Provider identifier ("openai", "openrouter", ...).
+    /// Provider identifier key ("openai", "openrouter", ...).
+    provider_id: String,
+
+    /// Provider metadata used when constructing the model client.
     provider: ModelProviderInfo,
 
     collaboration_mode: CollaborationMode,
@@ -702,6 +706,18 @@ impl SessionConfiguration {
         if let Some(cwd) = updates.cwd.clone() {
             next_configuration.cwd = cwd;
         }
+        if let Some(provider_id) = updates.model_provider_id.as_ref() {
+            if let Some(provider) = self
+                .original_config_do_not_use
+                .model_providers
+                .get(provider_id)
+            {
+                next_configuration.provider_id = provider_id.clone();
+                next_configuration.provider = provider.clone();
+            } else {
+                tracing::warn!("unknown model provider id in session update: {provider_id}");
+            }
+        }
         Ok(next_configuration)
     }
 }
@@ -714,6 +730,7 @@ pub(crate) struct SessionSettingsUpdate {
     pub(crate) windows_sandbox_level: Option<WindowsSandboxLevel>,
     pub(crate) collaboration_mode: Option<CollaborationMode>,
     pub(crate) reasoning_summary: Option<ReasoningSummaryConfig>,
+    pub(crate) model_provider_id: Option<String>,
     pub(crate) final_output_json_schema: Option<Option<Value>>,
     pub(crate) personality: Option<Personality>,
 }
@@ -2848,6 +2865,7 @@ async fn submission_loop(sess: Arc<Session>, config: Arc<Config>, rx_sub: Receiv
                 summary,
                 collaboration_mode,
                 personality,
+                model_provider_id,
             } => {
                 let collaboration_mode = if let Some(collab_mode) = collaboration_mode {
                     collab_mode
@@ -2869,6 +2887,7 @@ async fn submission_loop(sess: Arc<Session>, config: Arc<Config>, rx_sub: Receiv
                         windows_sandbox_level,
                         collaboration_mode: Some(collaboration_mode),
                         reasoning_summary: summary,
+                        model_provider_id,
                         personality,
                         ..Default::default()
                     },
@@ -3090,6 +3109,7 @@ mod handlers {
                         windows_sandbox_level: None,
                         collaboration_mode,
                         reasoning_summary: Some(summary),
+                        model_provider_id: None,
                         final_output_json_schema: Some(final_output_json_schema),
                         personality,
                     },
@@ -5801,6 +5821,7 @@ mod tests {
             },
         };
         let session_configuration = SessionConfiguration {
+            provider_id: config.model_provider_id.clone(),
             provider: config.model_provider.clone(),
             collaboration_mode,
             model_reasoning_summary: config.model_reasoning_summary,
@@ -5884,6 +5905,7 @@ mod tests {
             },
         };
         let session_configuration = SessionConfiguration {
+            provider_id: config.model_provider_id.clone(),
             provider: config.model_provider.clone(),
             collaboration_mode,
             model_reasoning_summary: config.model_reasoning_summary,
@@ -6148,6 +6170,7 @@ mod tests {
         };
 
         SessionConfiguration {
+            provider_id: config.model_provider_id.clone(),
             provider: config.model_provider.clone(),
             collaboration_mode,
             model_reasoning_summary: config.model_reasoning_summary,
@@ -6199,6 +6222,7 @@ mod tests {
             },
         };
         let session_configuration = SessionConfiguration {
+            provider_id: config.model_provider_id.clone(),
             provider: config.model_provider.clone(),
             collaboration_mode,
             model_reasoning_summary: config.model_reasoning_summary,
@@ -6335,6 +6359,7 @@ mod tests {
             },
         };
         let session_configuration = SessionConfiguration {
+            provider_id: config.model_provider_id.clone(),
             provider: config.model_provider.clone(),
             collaboration_mode,
             model_reasoning_summary: config.model_reasoning_summary,

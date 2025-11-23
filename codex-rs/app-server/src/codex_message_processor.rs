@@ -4700,6 +4700,7 @@ impl CodexMessageProcessor {
                     summary: params.summary,
                     collaboration_mode,
                     personality: params.personality,
+                    model_provider_id: None,
                 })
                 .await;
         }
