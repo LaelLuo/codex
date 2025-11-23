@@ -47,6 +47,8 @@ pub struct ThreadItem {
     pub thread_id: Option<ThreadId>,
     /// First user message captured for this thread, if any.
     pub first_user_message: Option<String>,
+    /// Optional human-readable session title from session metadata.
+    pub title: Option<String>,
     /// Working directory from session metadata.
     pub cwd: Option<PathBuf>,
     /// Git branch from session metadata.
@@ -82,6 +84,7 @@ struct HeadTailSummary {
     saw_user_event: bool,
     thread_id: Option<ThreadId>,
     first_user_message: Option<String>,
+    title: Option<String>,
     cwd: Option<PathBuf>,
     git_branch: Option<String>,
     git_sha: Option<String>,
@@ -710,6 +713,7 @@ async fn build_thread_item(
         let HeadTailSummary {
             thread_id,
             first_user_message,
+            title,
             cwd,
             git_branch,
             git_sha,
@@ -728,6 +732,7 @@ async fn build_thread_item(
             path,
             thread_id,
             first_user_message,
+            title,
             cwd,
             git_branch,
             git_sha,
@@ -1019,6 +1024,13 @@ async fn read_head_summary(path: &Path, head_limit: usize) -> io::Result<HeadTai
                 summary.model_provider = session_meta_line.meta.model_provider.clone();
                 summary.thread_id = Some(session_meta_line.meta.id);
                 summary.cwd = Some(session_meta_line.meta.cwd.clone());
+                summary.title = session_meta_line
+                    .meta
+                    .title
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|title| !title.is_empty())
+                    .map(str::to_string);
                 summary.git_branch = session_meta_line
                     .git
                     .as_ref()

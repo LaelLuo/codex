@@ -347,6 +347,9 @@ impl SearchState {
 #[derive(Clone)]
 struct Row {
     path: PathBuf,
+    /// Optional human-readable session title loaded from SessionMeta.
+    /// Falls back to `preview` when not set.
+    title: Option<String>,
     preview: String,
     thread_id: Option<ThreadId>,
     thread_name: Option<String>,
@@ -358,11 +361,22 @@ struct Row {
 
 impl Row {
     fn display_preview(&self) -> &str {
-        self.thread_name.as_deref().unwrap_or(&self.preview)
+        if let Some(thread_name) = self.thread_name.as_deref() {
+            return thread_name;
+        }
+        if let Some(title) = self.title.as_deref() {
+            return title;
+        }
+        &self.preview
     }
 
     fn matches_query(&self, query: &str) -> bool {
         if self.preview.to_lowercase().contains(query) {
+            return true;
+        }
+        if let Some(title) = self.title.as_ref()
+            && title.to_lowercase().contains(query)
+        {
             return true;
         }
         if let Some(thread_name) = self.thread_name.as_ref()
@@ -833,6 +847,12 @@ fn head_to_row(item: &ThreadItem) -> Row {
         .and_then(parse_timestamp_str)
         .or(created_at);
 
+    let title = item
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     let preview = item
         .first_user_message
         .as_deref()
@@ -843,6 +863,7 @@ fn head_to_row(item: &ThreadItem) -> Row {
 
     Row {
         path: item.path.clone(),
+        title,
         preview,
         thread_id: item.thread_id,
         thread_name: None,
@@ -852,7 +873,6 @@ fn head_to_row(item: &ThreadItem) -> Row {
         git_branch: item.git_branch.clone(),
     }
 }
-
 fn paths_match(a: &Path, b: &Path) -> bool {
     if let (Ok(ca), Ok(cb)) = (
         path_utils::normalize_for_path_comparison(a),
@@ -1365,6 +1385,7 @@ mod tests {
             path: PathBuf::from(path),
             thread_id: None,
             first_user_message: Some(preview.to_string()),
+            title: None,
             cwd: None,
             git_branch: None,
             git_sha: None,
@@ -1439,6 +1460,7 @@ mod tests {
                 model_provider: Some(String::from("openai")),
                 base_instructions: None,
                 dynamic_tools: None,
+                title: None,
             };
             let meta_line = RolloutLine {
                 timestamp: ts.to_rfc3339(),
@@ -1498,6 +1520,7 @@ mod tests {
             path: PathBuf::from("/tmp/a.jsonl"),
             thread_id: None,
             first_user_message: Some("real question".to_string()),
+            title: None,
             cwd: None,
             git_branch: None,
             git_sha: None,
@@ -1519,6 +1542,7 @@ mod tests {
             path: PathBuf::from("/tmp/a.jsonl"),
             thread_id: None,
             first_user_message: Some("A".to_string()),
+            title: None,
             cwd: None,
             git_branch: None,
             git_sha: None,
@@ -1533,6 +1557,7 @@ mod tests {
             path: PathBuf::from("/tmp/b.jsonl"),
             thread_id: None,
             first_user_message: Some("B".to_string()),
+            title: None,
             cwd: None,
             git_branch: None,
             git_sha: None,
@@ -1556,6 +1581,7 @@ mod tests {
             path: PathBuf::from("/tmp/a.jsonl"),
             thread_id: None,
             first_user_message: Some("Hello".to_string()),
+            title: None,
             cwd: None,
             git_branch: None,
             git_sha: None,
@@ -1583,6 +1609,7 @@ mod tests {
     fn row_display_preview_prefers_thread_name() {
         let row = Row {
             path: PathBuf::from("/tmp/a.jsonl"),
+            title: None,
             preview: String::from("first message"),
             thread_id: None,
             thread_name: Some(String::from("My session")),
@@ -1617,6 +1644,7 @@ mod tests {
         let rows = vec![
             Row {
                 path: PathBuf::from("/tmp/a.jsonl"),
+                title: None,
                 preview: String::from("Fix resume picker timestamps"),
                 thread_id: None,
                 thread_name: None,
@@ -1627,6 +1655,7 @@ mod tests {
             },
             Row {
                 path: PathBuf::from("/tmp/b.jsonl"),
+                title: None,
                 preview: String::from("Investigate lazy pagination cap"),
                 thread_id: None,
                 thread_name: None,
@@ -1637,6 +1666,7 @@ mod tests {
             },
             Row {
                 path: PathBuf::from("/tmp/c.jsonl"),
+                title: None,
                 preview: String::from("Explain the codebase"),
                 thread_id: None,
                 thread_name: None,
@@ -1894,6 +1924,7 @@ mod tests {
         let rows = vec![
             Row {
                 path: PathBuf::from("/tmp/a.jsonl"),
+                title: None,
                 preview: String::from("First message preview"),
                 thread_id: Some(id1),
                 thread_name: None,
@@ -1904,6 +1935,7 @@ mod tests {
             },
             Row {
                 path: PathBuf::from("/tmp/b.jsonl"),
+                title: None,
                 preview: String::from("Second message preview"),
                 thread_id: Some(id2),
                 thread_name: None,

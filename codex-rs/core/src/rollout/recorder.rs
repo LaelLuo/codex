@@ -687,6 +687,7 @@ impl From<codex_state::ThreadsPage> for ThreadsPage {
                 path: item.rollout_path,
                 thread_id: Some(item.id),
                 first_user_message: item.first_user_message,
+                title: (!item.title.is_empty()).then_some(item.title),
                 cwd: Some(item.cwd),
                 git_branch: item.git_branch,
                 git_sha: item.git_sha,
