@@ -197,6 +197,7 @@ fn is_valid_sed_n_arg(arg: Option<&str>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::powershell::try_find_pwsh_executable_blocking;
     use std::string::ToString;
 
     fn vec_str(args: &[&str]) -> Vec<String> {
@@ -321,11 +322,14 @@ mod tests {
             return;
         }
 
-        assert!(is_known_safe_command(&vec_str(&[
-            r"C:\Program Files\PowerShell\7\pwsh.exe",
-            "-Command",
-            "Get-Location",
-        ])));
+        if let Some(pwsh) = try_find_pwsh_executable_blocking() {
+            let pwsh_path = pwsh.as_path().to_str().unwrap().to_string();
+            assert!(is_known_safe_command(&vec_str(&[
+                pwsh_path.as_str(),
+                "-Command",
+                "Get-Location",
+            ])));
+        }
     }
 
     #[test]
