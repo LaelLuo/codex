@@ -1645,6 +1645,17 @@ impl App {
             AppEvent::UpdatePersonality(personality) => {
                 self.on_update_personality(personality);
             }
+            AppEvent::UpdateModelProvider(provider_id) => {
+                self.chat_widget.set_model_provider(&provider_id);
+                if let Some(provider) = self.config.model_providers.get(&provider_id) {
+                    self.config.model_provider_id = provider_id;
+                    self.config.model_provider = provider.clone();
+                } else {
+                    tracing::warn!(
+                        "unknown model provider id in UpdateModelProvider: {provider_id}"
+                    );
+                }
+            }
             AppEvent::OpenReasoningPopup { model } => {
                 self.chat_widget.open_reasoning_popup(model);
             }
@@ -1845,6 +1856,7 @@ impl App {
                                         summary: None,
                                         collaboration_mode: None,
                                         personality: None,
+                                        model_provider_id: None,
                                     },
                                 ));
                                 self.app_event_tx.send(
@@ -1867,6 +1879,7 @@ impl App {
                                         summary: None,
                                         collaboration_mode: None,
                                         personality: None,
+                                        model_provider_id: None,
                                     },
                                 ));
                                 self.app_event_tx
@@ -2094,6 +2107,7 @@ impl App {
                                 summary: None,
                                 collaboration_mode: None,
                                 personality: None,
+                                model_provider_id: None,
                             }));
                     }
                 }
