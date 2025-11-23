@@ -1565,6 +1565,9 @@ impl ChatWidget {
             SlashCommand::Model => {
                 self.open_model_popup();
             }
+            SlashCommand::Provider => {
+                self.open_provider_popup();
+            }
             SlashCommand::Approvals => {
                 self.open_approvals_popup();
             }
@@ -2144,6 +2147,7 @@ impl ChatWidget {
                 model: Some(switch_model.clone()),
                 effort: Some(Some(default_effort)),
                 summary: None,
+                model_provider_id: None,
             }));
             tx.send(AppEvent::UpdateModel(switch_model.clone()));
             tx.send(AppEvent::UpdateReasoningEffort(Some(default_effort)));
@@ -2364,6 +2368,7 @@ impl ChatWidget {
                 model: Some(model_for_action.clone()),
                 effort: Some(effort_for_action),
                 summary: None,
+                model_provider_id: None,
             }));
             tx.send(AppEvent::UpdateModel(model_for_action.clone()));
             tx.send(AppEvent::UpdateReasoningEffort(effort_for_action));
@@ -2515,6 +2520,63 @@ impl ChatWidget {
         });
     }
 
+    pub(crate) fn open_provider_popup(&mut self) {
+        let mut entries: Vec<(String, String)> = self
+            .config
+            .model_providers
+            .iter()
+            .map(|(id, info)| (id.clone(), info.name.clone()))
+            .collect();
+
+        entries.sort_by(|(id_a, name_a), (id_b, name_b)| {
+            name_a.cmp(name_b).then_with(|| id_a.cmp(id_b))
+        });
+
+        let current_id = self.config.model_provider_id.clone();
+        let mut items: Vec<SelectionItem> = Vec::new();
+
+        for (id, name) in entries.into_iter() {
+            let is_current = id == current_id;
+            let display_name = if id == name {
+                id.clone()
+            } else {
+                format!("{name} ({id})")
+            };
+            let provider_id = id.clone();
+            let actions: Vec<SelectionAction> = vec![Box::new(move |tx| {
+                tx.send(AppEvent::CodexOp(Op::OverrideTurnContext {
+                    cwd: None,
+                    approval_policy: None,
+                    sandbox_policy: None,
+                    model: None,
+                    effort: None,
+                    summary: None,
+                    model_provider_id: Some(provider_id.clone()),
+                }));
+                tx.send(AppEvent::UpdateModelProvider(provider_id.clone()));
+            })];
+
+            items.push(SelectionItem {
+                name: display_name,
+                display_shortcut: None,
+                description: None,
+                selected_description: None,
+                is_current,
+                is_default: false,
+                actions,
+                dismiss_on_select: true,
+                search_value: None,
+            });
+        }
+
+        self.bottom_pane.show_selection_view(SelectionViewParams {
+            title: Some("Select Model Provider".to_string()),
+            footer_hint: Some(standard_popup_hint_line()),
+            items,
+            ..Default::default()
+        });
+    }
+
     fn reasoning_effort_label(effort: ReasoningEffortConfig) -> &'static str {
         match effort {
             ReasoningEffortConfig::None => "None",
@@ -2535,6 +2597,7 @@ impl ChatWidget {
                 model: Some(model.clone()),
                 effort: Some(effort),
                 summary: None,
+                model_provider_id: None,
             }));
         self.app_event_tx.send(AppEvent::UpdateModel(model.clone()));
         self.app_event_tx
@@ -2642,6 +2705,7 @@ impl ChatWidget {
                 model: None,
                 effort: None,
                 summary: None,
+                model_provider_id: None,
             }));
             tx.send(AppEvent::UpdateAskForApprovalPolicy(approval));
             tx.send(AppEvent::UpdateSandboxPolicy(sandbox_clone));
@@ -3001,6 +3065,17 @@ impl ChatWidget {
     pub(crate) fn set_model(&mut self, model: &str, model_family: ModelFamily) {
         self.session_header.set_model(model);
         self.model_family = model_family;
+    }
+
+    pub(crate) fn set_model_provider(&mut self, provider_id: &str) {
+        if let Some(provider) = self.config.model_providers.get(provider_id) {
+            self.config.model_provider_id = provider_id.to_string();
+            self.config.model_provider = provider.clone();
+        } else {
+            tracing::warn!(
+                "unknown model provider id in ChatWidget::set_model_provider: {provider_id}"
+            );
+        }
     }
 
     pub(crate) fn add_info_message(&mut self, message: String, hint: Option<String>) {
