@@ -180,6 +180,7 @@ impl RolloutRecorder {
                         instructions,
                         source,
                         model_provider: Some(config.model_provider_id.clone()),
+                        title: None,
                     }),
                 )
             }
