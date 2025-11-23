@@ -1207,6 +1207,12 @@ pub struct SessionMeta {
     #[serde(default)]
     pub source: SessionSource,
     pub model_provider: Option<String>,
+    /// Optional human-readable title for the session.
+    ///
+    /// When not set, callers should derive a title from the first user message
+    /// or other available context.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 impl Default for SessionMeta {
@@ -1220,6 +1226,7 @@ impl Default for SessionMeta {
             instructions: None,
             source: SessionSource::default(),
             model_provider: None,
+            title: None,
         }
     }
 }
