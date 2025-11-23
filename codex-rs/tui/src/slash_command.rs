@@ -17,6 +17,7 @@ pub enum SlashCommand {
     Approvals,
     Review,
     New,
+    Title,
     Init,
     Compact,
     Undo,
@@ -38,6 +39,7 @@ impl SlashCommand {
         match self {
             SlashCommand::Feedback => "send logs to maintainers",
             SlashCommand::New => "start a new chat during a conversation",
+            SlashCommand::Title => "set a human-readable title for this session",
             SlashCommand::Init => "create an AGENTS.md file with instructions for Codex",
             SlashCommand::Compact => "summarize conversation to prevent hitting the context limit",
             SlashCommand::Review => "review my current changes and find issues",
@@ -81,8 +83,7 @@ impl SlashCommand {
             | SlashCommand::Feedback
             | SlashCommand::Quit
             | SlashCommand::Exit => true,
-            SlashCommand::Rollout => true,
-            SlashCommand::TestApproval => true,
+            SlashCommand::Rollout | SlashCommand::TestApproval | SlashCommand::Title => true,
         }
     }
 
