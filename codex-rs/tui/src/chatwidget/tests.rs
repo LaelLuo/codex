@@ -4012,10 +4012,19 @@ async fn model_cap_error_does_not_switch_models() {
 }
 
 #[tokio::test]
+#[cfg_attr(target_os = "windows", serial)]
 async fn approvals_selection_popup_snapshot() {
     let (mut chat, _rx, _op_rx) = make_chatwidget_manual(None).await;
 
     chat.config.notices.hide_full_access_warning = None;
+
+    #[cfg(target_os = "windows")]
+    {
+        // Force a consistent baseline snapshot across Windows environments.
+        chat.config.set_windows_sandbox_enabled(false);
+        chat.config.set_windows_elevated_sandbox_enabled(true);
+    }
+
     chat.open_approvals_popup();
 
     let popup = render_bottom_popup(&chat, 80);
