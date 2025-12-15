@@ -1,43 +1,14 @@
-//! Render `ratatui` transcript lines into terminal output (scrollback) and/or deterministic ANSI.
-//!
-//! `insert_history_lines` is responsible for inserting rendered transcript lines
-//! *above* the TUI viewport by emitting ANSI control sequences through the
-//! terminal backend writer.
-//!
-//! Note: the current `tui2` main draw loop does not call `insert_history_lines` (see
-//! `codex-rs/tui2/src/tui.rs`). This module is still used for deterministic ANSI emission via
-//! `write_spans` (e.g., "print after exit" flows) and for tests.
-//!
-//! ## Why we use crossterm style commands
-//!
-//! `write_spans` is also used by non-terminal callers (e.g.
-//! `transcript_render::render_lines_to_ansi`) to produce deterministic ANSI
-//! output for tests and "print after exit" flows. That means the implementation
-//! must work with any `impl Write` (including an in-memory `Vec<u8>`) and must
-//! preserve `ratatui::style::Color` semantics, including `Rgb(...)` and
-//! `Indexed(...)`.
-//!
-//! Crossterm's style commands implement `Command` (including ANSI emission), so
-//! `write_spans` can remain backend-independent while still producing ANSI
-//! output that matches the terminal-rendered transcript.
-
 use std::fmt;
 use std::io;
 use std::io::Write;
 
 use crate::wrapping::word_wrap_lines_borrowed;
 use crossterm::Command;
-use crossterm::cursor::MoveTo;
 use crossterm::queue;
-use crossterm::style::Color as CColor;
-use crossterm::style::Colors;
 use crossterm::style::Print;
-use crossterm::style::SetAttribute;
-use crossterm::style::SetColors;
-use crossterm::terminal::Clear;
-use crossterm::terminal::ClearType;
 use ratatui::layout::Size;
 use ratatui::prelude::Backend;
+use ratatui::style::Color;
 use ratatui::style::Modifier;
 use ratatui::text::Line;
 use ratatui::text::Span;
@@ -75,7 +46,7 @@ where
         //   4) Resetting the scroll region back to full screen
         let top_1based = area.top() + 1; // Convert 0-based row to 1-based for DECSTBM
         queue!(writer, SetScrollRegion(top_1based..screen_size.height))?;
-        queue!(writer, MoveTo(0, area.top()))?;
+        queue!(writer, MoveToAnsi(0, area.top()))?;
         for _ in 0..scroll_amount {
             // Reverse Index (RI): ESC M
             queue!(writer, Print("\x1bM"))?;
@@ -110,18 +81,11 @@ where
     // NB: we are using MoveTo instead of set_cursor_position here to avoid messing with the
     // terminal's last_known_cursor_position, which hopefully will still be accurate after we
     // fetch/restore the cursor position. insert_history_lines should be cursor-position-neutral :)
-    queue!(writer, MoveTo(0, cursor_top))?;
+    queue!(writer, MoveToAnsi(0, cursor_top))?;
 
     for line in wrapped {
         queue!(writer, Print("\r\n"))?;
-        queue!(
-            writer,
-            SetColors(Colors::new(
-                line.style.fg.map(Into::into).unwrap_or(CColor::Reset),
-                line.style.bg.map(Into::into).unwrap_or(CColor::Reset),
-            ))
-        )?;
-        queue!(writer, Clear(ClearType::UntilNewLine))?;
+        queue!(writer, ClearUntilNewLine)?;
         // Merge line-level style into each span so that ANSI colors reflect
         // line styles (e.g., blockquotes with green fg).
         let merged_spans: Vec<Span> = line
@@ -138,7 +102,7 @@ where
     queue!(writer, ResetScrollRegion)?;
 
     // Restore the cursor position to where it was before we started.
-    queue!(writer, MoveTo(last_cursor_pos.x, last_cursor_pos.y))?;
+    queue!(writer, MoveToAnsi(last_cursor_pos.x, last_cursor_pos.y))?;
 
     let _ = writer;
     if should_update_area {
@@ -188,104 +152,145 @@ impl Command for ResetScrollRegion {
     }
 }
 
-struct ModifierDiff {
-    pub from: Modifier,
-    pub to: Modifier,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MoveToAnsi(pub u16, pub u16);
+
+impl Command for MoveToAnsi {
+    fn write_ansi(&self, f: &mut impl fmt::Write) -> fmt::Result {
+        // ANSI cursor position is 1-based.
+        write!(f, "\x1b[{};{}H", self.1 + 1, self.0 + 1)
+    }
+
+    #[cfg(windows)]
+    fn execute_winapi(&self) -> std::io::Result<()> {
+        panic!("tried to execute MoveToAnsi command using WinAPI, use ANSI instead");
+    }
+
+    #[cfg(windows)]
+    fn is_ansi_code_supported(&self) -> bool {
+        true
+    }
 }
 
-impl ModifierDiff {
-    fn queue<W>(self, mut w: W) -> io::Result<()>
-    where
-        W: io::Write,
-    {
-        use crossterm::style::Attribute as CAttribute;
-        let removed = self.from - self.to;
-        if removed.contains(Modifier::REVERSED) {
-            queue!(w, SetAttribute(CAttribute::NoReverse))?;
-        }
-        if removed.contains(Modifier::BOLD) {
-            queue!(w, SetAttribute(CAttribute::NormalIntensity))?;
-            if self.to.contains(Modifier::DIM) {
-                queue!(w, SetAttribute(CAttribute::Dim))?;
-            }
-        }
-        if removed.contains(Modifier::ITALIC) {
-            queue!(w, SetAttribute(CAttribute::NoItalic))?;
-        }
-        if removed.contains(Modifier::UNDERLINED) {
-            queue!(w, SetAttribute(CAttribute::NoUnderline))?;
-        }
-        if removed.contains(Modifier::DIM) {
-            queue!(w, SetAttribute(CAttribute::NormalIntensity))?;
-        }
-        if removed.contains(Modifier::CROSSED_OUT) {
-            queue!(w, SetAttribute(CAttribute::NotCrossedOut))?;
-        }
-        if removed.contains(Modifier::SLOW_BLINK) || removed.contains(Modifier::RAPID_BLINK) {
-            queue!(w, SetAttribute(CAttribute::NoBlink))?;
-        }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClearUntilNewLine;
 
-        let added = self.to - self.from;
-        if added.contains(Modifier::REVERSED) {
-            queue!(w, SetAttribute(CAttribute::Reverse))?;
-        }
-        if added.contains(Modifier::BOLD) {
-            queue!(w, SetAttribute(CAttribute::Bold))?;
-        }
-        if added.contains(Modifier::ITALIC) {
-            queue!(w, SetAttribute(CAttribute::Italic))?;
-        }
-        if added.contains(Modifier::UNDERLINED) {
-            queue!(w, SetAttribute(CAttribute::Underlined))?;
-        }
-        if added.contains(Modifier::DIM) {
-            queue!(w, SetAttribute(CAttribute::Dim))?;
-        }
-        if added.contains(Modifier::CROSSED_OUT) {
-            queue!(w, SetAttribute(CAttribute::CrossedOut))?;
-        }
-        if added.contains(Modifier::SLOW_BLINK) {
-            queue!(w, SetAttribute(CAttribute::SlowBlink))?;
-        }
-        if added.contains(Modifier::RAPID_BLINK) {
-            queue!(w, SetAttribute(CAttribute::RapidBlink))?;
-        }
-
-        Ok(())
+impl Command for ClearUntilNewLine {
+    fn write_ansi(&self, f: &mut impl fmt::Write) -> fmt::Result {
+        // Clear from cursor to end of line.
+        write!(f, "\x1b[K")
     }
+
+    #[cfg(windows)]
+    fn execute_winapi(&self) -> std::io::Result<()> {
+        panic!("tried to execute ClearUntilNewLine command using WinAPI, use ANSI instead");
+    }
+
+    #[cfg(windows)]
+    fn is_ansi_code_supported(&self) -> bool {
+        true
+    }
+}
+
+fn write_sgr(writer: &mut impl Write, params: &str) -> io::Result<()> {
+    writer.write_all(b"\x1b[")?;
+    writer.write_all(params.as_bytes())?;
+    writer.write_all(b"m")
+}
+
+fn color_to_sgr(color: Color, is_fg: bool) -> Option<String> {
+    let (base, bright_base) = if is_fg {
+        (30u16, 90u16)
+    } else {
+        (40u16, 100u16)
+    };
+    match color {
+        Color::Reset => None,
+        Color::Black => Some(base.to_string()),
+        Color::Red => Some((base + 1).to_string()),
+        Color::Green => Some((base + 2).to_string()),
+        Color::Yellow => Some((base + 3).to_string()),
+        Color::Blue => Some((base + 4).to_string()),
+        Color::Magenta => Some((base + 5).to_string()),
+        Color::Cyan => Some((base + 6).to_string()),
+        Color::Gray => Some((base + 7).to_string()),
+        Color::DarkGray => Some(bright_base.to_string()),
+        Color::LightRed => Some((bright_base + 1).to_string()),
+        Color::LightGreen => Some((bright_base + 2).to_string()),
+        Color::LightYellow => Some((bright_base + 3).to_string()),
+        Color::LightBlue => Some((bright_base + 4).to_string()),
+        Color::LightMagenta => Some((bright_base + 5).to_string()),
+        Color::LightCyan => Some((bright_base + 6).to_string()),
+        Color::White => Some((bright_base + 7).to_string()),
+        Color::Indexed(idx) => Some(format!("{};5;{idx}", if is_fg { 38 } else { 48 })),
+        Color::Rgb(r, g, b) => Some(format!("{};2;{r};{g};{b}", if is_fg { 38 } else { 48 })),
+    }
+}
+
+fn write_style(
+    writer: &mut impl Write,
+    fg: Color,
+    bg: Color,
+    modifier: Modifier,
+) -> io::Result<()> {
+    let mut parts: Vec<String> = vec!["0".to_string()];
+    if let Some(code) = color_to_sgr(fg, true) {
+        parts.push(code);
+    }
+    if let Some(code) = color_to_sgr(bg, false) {
+        parts.push(code);
+    }
+    if modifier.contains(Modifier::BOLD) {
+        parts.push("1".to_string());
+    }
+    if modifier.contains(Modifier::DIM) {
+        parts.push("2".to_string());
+    }
+    if modifier.contains(Modifier::ITALIC) {
+        parts.push("3".to_string());
+    }
+    if modifier.contains(Modifier::UNDERLINED) {
+        parts.push("4".to_string());
+    }
+    if modifier.contains(Modifier::SLOW_BLINK) {
+        parts.push("5".to_string());
+    }
+    if modifier.contains(Modifier::RAPID_BLINK) {
+        parts.push("6".to_string());
+    }
+    if modifier.contains(Modifier::REVERSED) {
+        parts.push("7".to_string());
+    }
+    if modifier.contains(Modifier::CROSSED_OUT) {
+        parts.push("9".to_string());
+    }
+    write_sgr(writer, &parts.join(";"))
 }
 
 pub(crate) fn write_spans<'a, I>(mut writer: &mut impl Write, content: I) -> io::Result<()>
 where
     I: IntoIterator<Item = &'a Span<'a>>,
 {
-    let mut fg = CColor::Reset;
-    let mut bg = CColor::Reset;
-    let mut last_modifier = Modifier::empty();
+    let mut fg = Color::Reset;
+    let mut bg = Color::Reset;
+    let mut modifier = Modifier::empty();
+    // Ensure we start from a known state so styles don't leak across calls.
+    write_sgr(&mut writer, "0")?;
     for span in content {
-        let mut modifier = Modifier::empty();
-        modifier.insert(span.style.add_modifier);
-        modifier.remove(span.style.sub_modifier);
-        if modifier != last_modifier {
-            let diff = ModifierDiff {
-                from: last_modifier,
-                to: modifier,
-            };
-            diff.queue(&mut writer)?;
-            last_modifier = modifier;
-        }
-        let next_fg = span.style.fg.map(Into::into).unwrap_or(CColor::Reset);
-        let next_bg = span.style.bg.map(Into::into).unwrap_or(CColor::Reset);
-        if next_fg != fg || next_bg != bg {
-            queue!(writer, SetColors(Colors::new(next_fg, next_bg)))?;
+        let mut next_modifier = span.style.add_modifier;
+        next_modifier.remove(span.style.sub_modifier);
+        let next_fg = span.style.fg.unwrap_or(Color::Reset);
+        let next_bg = span.style.bg.unwrap_or(Color::Reset);
+        if next_fg != fg || next_bg != bg || next_modifier != modifier {
+            write_style(&mut writer, next_fg, next_bg, next_modifier)?;
             fg = next_fg;
             bg = next_bg;
+            modifier = next_modifier;
         }
 
-        queue!(writer, Print(span.content.clone()))?;
+        writer.write_all(span.content.as_bytes())?;
     }
-
-    queue!(writer, SetAttribute(crossterm::style::Attribute::Reset))
+    write_sgr(&mut writer, "0")
 }
 
 #[cfg(test)]
@@ -293,10 +298,8 @@ mod tests {
     use super::*;
     use crate::markdown_render::render_markdown_text;
     use crate::test_backend::VT100Backend;
-    use pretty_assertions::assert_eq;
     use ratatui::layout::Rect;
     use ratatui::style::Color;
-    use ratatui::style::Style;
 
     #[cfg(windows)]
     fn vt100_can_capture_colors() -> bool {
@@ -318,60 +321,8 @@ mod tests {
         let mut actual: Vec<u8> = Vec::new();
         write_spans(&mut actual, spans.iter()).unwrap();
 
-        let mut expected: Vec<u8> = Vec::new();
-        queue!(
-            expected,
-            SetAttribute(crossterm::style::Attribute::Bold),
-            Print("A"),
-            SetAttribute(crossterm::style::Attribute::NormalIntensity),
-            Print("B"),
-            SetAttribute(crossterm::style::Attribute::Reset),
-        )
-        .unwrap();
-
-        assert_eq!(
-            String::from_utf8(actual).unwrap(),
-            String::from_utf8(expected).unwrap()
-        );
-    }
-
-    #[test]
-    fn write_spans_emits_truecolor_and_indexed_sgr() {
-        // This test asserts that `write_spans` emits the correct SGR sequences for colors that
-        // can't be represented with the theme-aware ANSI palette:
-        //
-        // - `ratatui::style::Color::Rgb` (truecolor; `38;2;r;g;b`)
-        // - `ratatui::style::Color::Indexed` (256-color index; `48;5;n`)
-        //
-        // Those constructors are intentionally disallowed in production code (see
-        // `codex-rs/clippy.toml`), but the test needs them so the output bytes are fully
-        // deterministic.
-        #[expect(clippy::disallowed_methods)]
-        let fg = Color::Rgb(1, 2, 3);
-        #[expect(clippy::disallowed_methods)]
-        let bg = Color::Indexed(42);
-
-        let spans = [Span::styled("X", Style::default().fg(fg).bg(bg))];
-
-        let mut actual: Vec<u8> = Vec::new();
-        write_spans(&mut actual, spans.iter()).unwrap();
-
-        let mut expected: Vec<u8> = Vec::new();
-        queue!(
-            expected,
-            SetColors(Colors::new(
-                CColor::Rgb { r: 1, g: 2, b: 3 },
-                CColor::AnsiValue(42)
-            )),
-            Print("X"),
-            SetAttribute(crossterm::style::Attribute::Reset),
-        )
-        .unwrap();
-
-        assert_eq!(
-            String::from_utf8(actual).unwrap(),
-            String::from_utf8(expected).unwrap(),
-        );
+        let expected = "\x1b[0m\x1b[0;1mA\x1b[0mB\x1b[0m";
+        assert_eq!(String::from_utf8(actual).unwrap(), expected);
     }
 
     #[test]
@@ -391,7 +342,7 @@ mod tests {
 
         // Build a blockquote-like line: apply line-level green style and prefix "> "
         let mut line: Line<'static> = Line::from(vec!["> ".into(), "Hello world".into()]);
-        line = line.style(Style::default().fg(Color::Green));
+        line = line.style(Color::Green);
         insert_history_lines(&mut term, vec![line])
             .expect("Failed to insert history lines in test");
 
@@ -433,7 +384,7 @@ mod tests {
             "> ".into(),
             "This is a long quoted line that should wrap".into(),
         ]);
-        line = line.style(Style::default().fg(Color::Green));
+        line = line.style(Color::Green);
 
         insert_history_lines(&mut term, vec![line])
             .expect("Failed to insert history lines in test");

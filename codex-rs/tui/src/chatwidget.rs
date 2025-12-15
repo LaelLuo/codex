@@ -3699,15 +3699,13 @@ impl Renderable for ChatWidget {
 
 async fn rewrite_session_title(path: &Path, title: &str) -> std::io::Result<()> {
     use std::io::Error;
-    
+
     use tokio::fs;
     use tokio::io::AsyncWriteExt;
 
     let text = fs::read_to_string(path).await?;
     if text.is_empty() {
-        return Err(Error::other(
-            "rollout file is empty; cannot set title",
-        ));
+        return Err(Error::other("rollout file is empty; cannot set title"));
     }
 
     let mut parts = text.splitn(2, '\n');
@@ -3716,16 +3714,11 @@ async fn rewrite_session_title(path: &Path, title: &str) -> std::io::Result<()> 
 
     let trimmed = first.trim();
     if trimmed.is_empty() {
-        return Err(Error::other(
-            "rollout header is empty; cannot set title",
-        ));
+        return Err(Error::other("rollout header is empty; cannot set title"));
     }
 
-    let mut line: RolloutLine = serde_json::from_str(trimmed).map_err(|e| {
-        Error::other(
-            format!("failed to parse rollout header as JSON: {e}"),
-        )
-    })?;
+    let mut line: RolloutLine = serde_json::from_str(trimmed)
+        .map_err(|e| Error::other(format!("failed to parse rollout header as JSON: {e}")))?;
 
     match &mut line.item {
         RolloutItem::SessionMeta(meta_line) => {
@@ -3738,11 +3731,8 @@ async fn rewrite_session_title(path: &Path, title: &str) -> std::io::Result<()> 
         }
     }
 
-    let mut new_header = serde_json::to_string(&line).map_err(|e| {
-        Error::other(
-            format!("failed to serialize updated rollout header: {e}"),
-        )
-    })?;
+    let mut new_header = serde_json::to_string(&line)
+        .map_err(|e| Error::other(format!("failed to serialize updated rollout header: {e}")))?;
     new_header.push('\n');
 
     let mut new_text = String::new();
