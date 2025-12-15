@@ -1605,6 +1605,17 @@ impl App {
                 self.chat_widget.set_model(&model, model_family);
                 self.current_model = model;
             }
+            AppEvent::UpdateModelProvider(provider_id) => {
+                self.chat_widget.set_model_provider(&provider_id);
+                if let Some(provider) = self.config.model_providers.get(&provider_id) {
+                    self.config.model_provider_id = provider_id;
+                    self.config.model_provider = provider.clone();
+                } else {
+                    tracing::warn!(
+                        "unknown model provider id in UpdateModelProvider: {provider_id}"
+                    );
+                }
+            }
             AppEvent::OpenReasoningPopup { model } => {
                 self.chat_widget.open_reasoning_popup(model);
             }

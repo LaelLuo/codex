@@ -65,6 +65,8 @@ use codex_protocol::ConversationId;
 use codex_protocol::account::PlanType;
 use codex_protocol::approvals::ElicitationRequestEvent;
 use codex_protocol::parse_command::ParsedCommand;
+use codex_protocol::protocol::RolloutItem;
+use codex_protocol::protocol::RolloutLine;
 use codex_protocol::user_input::UserInput;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
@@ -461,6 +463,52 @@ impl ChatWidget {
             self.current_rollout_path.clone(),
         );
         self.bottom_pane.show_selection_view(params);
+        self.request_redraw();
+    }
+
+    pub(crate) fn open_title_prompt(&mut self) {
+        let Some(path) = self.rollout_path() else {
+            self.add_info_message("Rollout path is not available yet.".to_string(), None);
+            return;
+        };
+
+        let tx = self.app_event_tx.clone();
+        let view = CustomPromptView::new(
+            "Set session title".to_string(),
+            "Type a title and press Enter".to_string(),
+            None,
+            Box::new(move |prompt: String| {
+                let trimmed = prompt.trim().to_string();
+                if trimmed.is_empty() {
+                    return;
+                }
+                let path = path.clone();
+                let tx = tx.clone();
+                tokio::spawn(async move {
+                    match rewrite_session_title(&path, &trimmed).await {
+                        Ok(()) => {
+                            tx.send(AppEvent::InsertHistoryCell(Box::new(
+                                history_cell::new_info_event(
+                                    format!(
+                                        "Session title updated to \"{}\"",
+                                        truncate_text(&trimmed, 80)
+                                    ),
+                                    None,
+                                ),
+                            )));
+                        }
+                        Err(err) => {
+                            tx.send(AppEvent::InsertHistoryCell(Box::new(
+                                history_cell::new_error_event(format!(
+                                    "Failed to update session title: {err}"
+                                )),
+                            )));
+                        }
+                    }
+                });
+            }),
+        );
+        self.bottom_pane.show_view(Box::new(view));
         self.request_redraw();
     }
 
@@ -1565,6 +1613,9 @@ impl ChatWidget {
             SlashCommand::Model => {
                 self.open_model_popup();
             }
+            SlashCommand::Provider => {
+                self.open_provider_popup();
+            }
             SlashCommand::Approvals => {
                 self.open_approvals_popup();
             }
@@ -1582,6 +1633,17 @@ impl ChatWidget {
             }
             SlashCommand::Undo => {
                 self.app_event_tx.send(AppEvent::CodexOp(Op::Undo));
+            }
+            SlashCommand::Title => {
+                if self.bottom_pane.is_task_running() {
+                    self.add_info_message(
+                        "Cannot rename the session while a task is running; wait for it to complete and try again."
+                            .to_string(),
+                        None,
+                    );
+                } else {
+                    self.open_title_prompt();
+                }
             }
             SlashCommand::Diff => {
                 self.add_diff_in_progress();
@@ -2284,6 +2346,59 @@ impl ChatWidget {
         self.bottom_pane.show_selection_view(SelectionViewParams {
             title: Some("Select Model".to_string()),
             subtitle: Some("Pick a quick auto mode or browse all models.".to_string()),
+            footer_hint: Some(standard_popup_hint_line()),
+            items,
+            ..Default::default()
+        });
+    }
+
+    pub(crate) fn open_provider_popup(&mut self) {
+        let mut entries: Vec<(String, String)> = self
+            .config
+            .model_providers
+            .iter()
+            .map(|(id, info)| (id.clone(), info.name.clone()))
+            .collect();
+
+        entries.sort_by(|(id_a, name_a), (id_b, name_b)| {
+            name_a.cmp(name_b).then_with(|| id_a.cmp(id_b))
+        });
+
+        let current_id = self.config.model_provider_id.clone();
+        let mut items: Vec<SelectionItem> = Vec::new();
+
+        for (id, name) in entries.into_iter() {
+            let is_current = id == current_id;
+            let display_name = if id == name {
+                id.clone()
+            } else {
+                format!("{name} ({id})")
+            };
+            let provider_id = id.clone();
+            let actions: Vec<SelectionAction> = vec![Box::new(move |tx| {
+                tx.send(AppEvent::CodexOp(Op::OverrideTurnContext {
+                    cwd: None,
+                    approval_policy: None,
+                    sandbox_policy: None,
+                    model: None,
+                    effort: None,
+                    summary: None,
+                    model_provider_id: Some(provider_id.clone()),
+                }));
+                tx.send(AppEvent::UpdateModelProvider(provider_id.clone()));
+            })];
+
+            items.push(SelectionItem {
+                name: display_name,
+                is_current,
+                actions,
+                dismiss_on_select: true,
+                ..Default::default()
+            });
+        }
+
+        self.bottom_pane.show_selection_view(SelectionViewParams {
+            title: Some("Select Model Provider".to_string()),
             footer_hint: Some(standard_popup_hint_line()),
             items,
             ..Default::default()
@@ -3008,6 +3123,17 @@ impl ChatWidget {
         self.model_family = model_family;
     }
 
+    pub(crate) fn set_model_provider(&mut self, provider_id: &str) {
+        if let Some(provider) = self.config.model_providers.get(provider_id) {
+            self.config.model_provider_id = provider_id.to_string();
+            self.config.model_provider = provider.clone();
+        } else {
+            tracing::warn!(
+                "unknown model provider id in ChatWidget::set_model_provider: {provider_id}"
+            );
+        }
+    }
+
     pub(crate) fn add_info_message(&mut self, message: String, hint: Option<String>) {
         self.add_to_history(history_cell::new_info_event(message, hint));
         self.request_redraw();
@@ -3350,6 +3476,59 @@ impl Renderable for ChatWidget {
     fn cursor_pos(&self, area: Rect) -> Option<(u16, u16)> {
         self.as_renderable().cursor_pos(area)
     }
+}
+
+async fn rewrite_session_title(path: &Path, title: &str) -> std::io::Result<()> {
+    use std::io::Error;
+
+    use tokio::fs;
+    use tokio::io::AsyncWriteExt;
+
+    let text = fs::read_to_string(path).await?;
+    if text.is_empty() {
+        return Err(Error::other("rollout file is empty; cannot set title"));
+    }
+
+    let mut parts = text.splitn(2, '\n');
+    let first = parts.next().unwrap_or("");
+    let rest = parts.next().unwrap_or("");
+
+    let trimmed = first.trim();
+    if trimmed.is_empty() {
+        return Err(Error::other("rollout header is empty; cannot set title"));
+    }
+
+    let mut line: RolloutLine = serde_json::from_str(trimmed)
+        .map_err(|e| Error::other(format!("failed to parse rollout header as JSON: {e}")))?;
+
+    match &mut line.item {
+        RolloutItem::SessionMeta(meta_line) => {
+            meta_line.meta.title = Some(title.to_string());
+        }
+        _ => {
+            return Err(Error::other(
+                "first rollout line is not session_meta; cannot set title",
+            ));
+        }
+    }
+
+    let mut new_header = serde_json::to_string(&line)
+        .map_err(|e| Error::other(format!("failed to serialize updated rollout header: {e}")))?;
+    new_header.push('\n');
+
+    let mut new_text = String::new();
+    new_text.push_str(&new_header);
+    new_text.push_str(rest);
+
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(path)
+        .await?;
+    file.write_all(new_text.as_bytes()).await?;
+    file.flush().await?;
+
+    Ok(())
 }
 
 enum Notification {
