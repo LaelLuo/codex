@@ -2085,10 +2085,23 @@ async fn model_picker_hides_show_in_picker_false_models_from_cache() {
 }
 
 #[tokio::test]
+#[cfg_attr(target_os = "windows", serial)]
 async fn approvals_selection_popup_snapshot() {
     let (mut chat, _rx, _op_rx) = make_chatwidget_manual(None).await;
 
     chat.config.notices.hide_full_access_warning = None;
+
+    #[cfg(target_os = "windows")]
+    let was_sandbox_enabled = codex_core::get_platform_sandbox().is_some();
+    #[cfg(target_os = "windows")]
+    let was_elevated_enabled = codex_core::is_windows_elevated_sandbox_enabled();
+    #[cfg(target_os = "windows")]
+    {
+        // Force a consistent baseline snapshot across Windows environments.
+        set_windows_sandbox_enabled(false);
+        set_windows_elevated_sandbox_enabled(true);
+    }
+
     chat.open_approvals_popup();
 
     let popup = render_bottom_popup(&chat, 80);
@@ -2098,6 +2111,13 @@ async fn approvals_selection_popup_snapshot() {
     });
     #[cfg(not(target_os = "windows"))]
     assert_snapshot!("approvals_selection_popup", popup);
+
+    #[cfg(target_os = "windows")]
+    {
+        // Avoid leaking sandbox global state into other tests.
+        set_windows_sandbox_enabled(was_sandbox_enabled);
+        set_windows_elevated_sandbox_enabled(was_elevated_enabled);
+    }
 }
 
 #[cfg(target_os = "windows")]
