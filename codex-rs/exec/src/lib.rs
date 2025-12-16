@@ -508,10 +508,7 @@ async fn resolve_resume_path(
 ) -> anyhow::Result<Option<PathBuf>> {
     if args.last {
         let mut provider_filter_vec = Vec::new();
-        let provider_filter = if config
-            .features
-            .enabled(Feature::SessionsAcrossProfiles)
-        {
+        let provider_filter = if config.features.enabled(Feature::SessionsAcrossProfiles) {
             None
         } else {
             provider_filter_vec.push(config.model_provider_id.clone());

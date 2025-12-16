@@ -4052,6 +4052,7 @@ pub(crate) async fn read_event_msgs_from_rollout(
             _ => None,
         })
         .collect())
+}
 
 fn derive_session_title(session_meta: &SessionMeta, preview: &str) -> Option<String> {
     if let Some(existing) = session_meta

@@ -465,7 +465,8 @@ fn create_spawn_agent_tool() -> ToolSpec {
             properties,
             required: Some(vec!["message".to_string()]),
             additional_properties: Some(false.into()),
-        },
+        }
+        .into(),
     })
 }
 
@@ -501,7 +502,8 @@ fn create_send_input_tool() -> ToolSpec {
             properties,
             required: Some(vec!["id".to_string(), "message".to_string()]),
             additional_properties: Some(false.into()),
-        },
+        }
+        .into(),
     })
 }
 
@@ -530,7 +532,8 @@ fn create_wait_tool() -> ToolSpec {
             properties,
             required: Some(vec!["id".to_string()]),
             additional_properties: Some(false.into()),
-        },
+        }
+        .into(),
     })
 }
 
@@ -551,7 +554,8 @@ fn create_close_agent_tool() -> ToolSpec {
             properties,
             required: Some(vec!["id".to_string()]),
             additional_properties: Some(false.into()),
-        },
+        }
+        .into(),
     })
 }
 
@@ -2220,16 +2224,16 @@ mod tests {
     #[test]
     fn test_mcp_tool_with_all_of_schema_is_supported() {
         let config = test_config();
-        let model_family = ModelsManager::construct_model_family_offline("gpt-5-codex", &config);
+        let model_info = ModelsManager::construct_model_info_offline("gpt-5-codex", &config);
         let mut features = Features::with_defaults();
         features.disable(Feature::ApplyPatchFreeform);
         features.enable(Feature::WebSearchRequest);
-        features.enable(Feature::ViewImageTool);
         features.enable(Feature::UnifiedExec);
 
         let tools_config = ToolsConfig::new(&ToolsConfigParams {
-            model_family: &model_family,
+            model_info: &model_info,
             features: &features,
+            web_search_mode: Some(WebSearchMode::Live),
         });
 
         let (tools, _) = build_specs(
@@ -2306,16 +2310,16 @@ mod tests {
     #[test]
     fn test_mcp_tool_with_ref_schema_is_supported() {
         let config = test_config();
-        let model_family = ModelsManager::construct_model_family_offline("gpt-5-codex", &config);
+        let model_info = ModelsManager::construct_model_info_offline("gpt-5-codex", &config);
         let mut features = Features::with_defaults();
         features.disable(Feature::ApplyPatchFreeform);
         features.enable(Feature::WebSearchRequest);
-        features.enable(Feature::ViewImageTool);
         features.enable(Feature::UnifiedExec);
 
         let tools_config = ToolsConfig::new(&ToolsConfigParams {
-            model_family: &model_family,
+            model_info: &model_info,
             features: &features,
+            web_search_mode: Some(WebSearchMode::Live),
         });
 
         let (tools, _) = build_specs(

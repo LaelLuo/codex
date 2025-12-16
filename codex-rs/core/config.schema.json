@@ -75,6 +75,9 @@
         "apply_patch_freeform": {
           "type": "boolean"
         },
+        "child_agents_md": {
+          "type": "boolean"
+        },
         "collab": {
           "type": "boolean"
         },
@@ -99,9 +102,6 @@
         "experimental_windows_sandbox": {
           "type": "boolean"
         },
-        "child_agents_md": {
-          "type": "boolean"
-        },
         "include_apply_patch_tool": {
           "type": "boolean"
         },
@@ -114,10 +114,16 @@
         "remote_models": {
           "type": "boolean"
         },
+        "sessions_across_profiles": {
+          "type": "boolean"
+        },
         "shell_snapshot": {
           "type": "boolean"
         },
         "shell_tool": {
+          "type": "boolean"
+        },
+        "skills": {
           "type": "boolean"
         },
         "steer": {
@@ -543,6 +549,9 @@
             "apply_patch_freeform": {
               "type": "boolean"
             },
+            "child_agents_md": {
+              "type": "boolean"
+            },
             "collab": {
               "type": "boolean"
             },
@@ -567,9 +576,6 @@
             "experimental_windows_sandbox": {
               "type": "boolean"
             },
-            "child_agents_md": {
-              "type": "boolean"
-            },
             "include_apply_patch_tool": {
               "type": "boolean"
             },
@@ -582,10 +588,16 @@
             "remote_models": {
               "type": "boolean"
             },
+            "sessions_across_profiles": {
+              "type": "boolean"
+            },
             "shell_snapshot": {
               "type": "boolean"
             },
             "shell_tool": {
+              "type": "boolean"
+            },
+            "skills": {
               "type": "boolean"
             },
             "steer": {
