@@ -17,7 +17,6 @@ use crate::config_loader::ConfigLayerStack;
 use crate::config_loader::ConfigRequirements;
 use crate::config_loader::LoaderOverrides;
 use crate::config_loader::load_config_layers_state;
-use crate::config_loader::merge_toml_values;
 use crate::features::Feature;
 use crate::features::FeatureOverrides;
 use crate::features::Features;
@@ -31,7 +30,6 @@ use crate::project_doc::DEFAULT_PROJECT_DOC_FILENAME;
 use crate::project_doc::LOCAL_PROJECT_DOC_FILENAME;
 use crate::protocol::AskForApproval;
 use crate::protocol::SandboxPolicy;
-use codex_app_server_protocol::ConfigLayerSource;
 use codex_app_server_protocol::Tools;
 use codex_app_server_protocol::UserSavedConfig;
 use codex_protocol::config_types::ForcedLoginMethod;
@@ -482,60 +480,6 @@ pub async fn load_config_as_toml_with_cli_overrides(
     })?;
 
     Ok(cfg)
-}
-
-/// Attempt to load a project-local `.codex/config.toml` using cwd hints from
-/// `ConfigOverrides` (if any). Returns `Ok(Some(toml))` when found and parsed,
-/// `Ok(None)` when missing.
-fn load_project_config_as_toml_from_overrides(
-    overrides: &ConfigOverrides,
-) -> std::io::Result<Option<TomlValue>> {
-    let preliminary_cwd = match overrides.cwd.as_ref() {
-        None => std::env::current_dir()?,
-        Some(path) if path.is_absolute() => path.clone(),
-        Some(path) => {
-            let mut current = std::env::current_dir()?;
-            current.push(path);
-            current
-        }
-    };
-
-    load_project_config_as_toml(&preliminary_cwd)
-}
-
-/// Try to load `.codex/config.toml` from the project directory.
-/// Search order:
-///   1. If inside a git worktree: `<git-root>/.codex/config.toml`
-///   2. Fallback: `<cwd>/.codex/config.toml`
-fn load_project_config_as_toml(cwd: &Path) -> std::io::Result<Option<TomlValue>> {
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Some(root) = resolve_root_git_project_for_trust(cwd) {
-        candidates.push(root.join(".codex").join(CONFIG_TOML_FILE));
-    }
-    candidates.push(cwd.join(".codex").join(CONFIG_TOML_FILE));
-
-    for path in candidates {
-        match std::fs::read_to_string(&path) {
-            Ok(contents) => {
-                let value = if contents.trim().is_empty() {
-                    TomlValue::Table(Default::default())
-                } else {
-                    toml::from_str::<TomlValue>(&contents).map_err(|err| {
-                        tracing::error!(
-                            "Failed to parse project .codex/config.toml at {}: {err}",
-                            path.display()
-                        );
-                        std::io::Error::new(std::io::ErrorKind::InvalidData, err)
-                    })?
-                };
-                return Ok(Some(value));
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(err) => return Err(err),
-        }
-    }
-
-    Ok(None)
 }
 
 fn deserialize_config_toml_with_base(

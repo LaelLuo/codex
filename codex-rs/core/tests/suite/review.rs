@@ -765,17 +765,18 @@ async fn review_uses_overridden_cwd_for_base_branch_merge_base() {
     })
     .await;
 
-    codex
-        .submit(Op::OverrideTurnContext {
-            cwd: Some(repo_path.to_path_buf()),
-            approval_policy: None,
-            sandbox_policy: None,
-            model: None,
-            effort: None,
-            summary: None,
-        })
-        .await
-        .unwrap();
+        codex
+            .submit(Op::OverrideTurnContext {
+                cwd: Some(repo_path.to_path_buf()),
+                approval_policy: None,
+                sandbox_policy: None,
+                model: None,
+                effort: None,
+                summary: None,
+                model_provider_id: None,
+            })
+            .await
+            .unwrap();
 
     codex
         .submit(Op::Review {
