@@ -70,12 +70,17 @@ use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::Path;
 use std::path::PathBuf;
+use tempfile::NamedTempFile;
 #[cfg(test)]
 use tempfile::tempdir;
 
 use crate::config::profile::ConfigProfile;
+use crate::config::types::McpServerTransportConfig;
 use toml::Value as TomlValue;
+use toml_edit::Array as TomlArray;
 use toml_edit::DocumentMut;
+use toml_edit::Item as TomlItem;
+use toml_edit::Table as TomlTable;
 
 mod constraint;
 pub mod edit;
@@ -713,6 +718,140 @@ fn ensure_no_inline_bearer_tokens(value: &TomlValue) -> std::io::Result<()> {
             return Err(std::io::Error::new(ErrorKind::InvalidData, message));
         }
     }
+
+    Ok(())
+}
+
+fn write_mcp_servers_to_document(
+    doc: &mut DocumentMut,
+    servers: &BTreeMap<String, McpServerConfig>,
+) {
+    doc.as_table_mut().remove("mcp_servers");
+
+    if servers.is_empty() {
+        return;
+    }
+
+    let mut table = TomlTable::new();
+    table.set_implicit(true);
+    doc["mcp_servers"] = TomlItem::Table(table);
+
+    for (name, config) in servers {
+        let mut entry = TomlTable::new();
+        entry.set_implicit(false);
+        match &config.transport {
+            McpServerTransportConfig::Stdio {
+                command,
+                args,
+                env,
+                env_vars,
+                cwd,
+            } => {
+                entry["command"] = toml_edit::value(command.clone());
+
+                if !args.is_empty() {
+                    let mut args_array = TomlArray::new();
+                    for arg in args {
+                        args_array.push(arg.clone());
+                    }
+                    entry["args"] = TomlItem::Value(args_array.into());
+                }
+
+                if let Some(env) = env
+                    && !env.is_empty()
+                {
+                    let mut env_table = TomlTable::new();
+                    env_table.set_implicit(false);
+                    let mut pairs: Vec<_> = env.iter().collect();
+                    pairs.sort_by(|(a, _), (b, _)| a.cmp(b));
+                    for (key, value) in pairs {
+                        env_table.insert(key, toml_edit::value(value.clone()));
+                    }
+                    entry["env"] = TomlItem::Table(env_table);
+                }
+
+                if !env_vars.is_empty() {
+                    entry["env_vars"] =
+                        TomlItem::Value(env_vars.iter().collect::<TomlArray>().into());
+                }
+
+                if let Some(cwd) = cwd {
+                    entry["cwd"] = toml_edit::value(cwd.to_string_lossy().to_string());
+                }
+            }
+            McpServerTransportConfig::StreamableHttp {
+                url,
+                bearer_token_env_var,
+                http_headers,
+                env_http_headers,
+            } => {
+                entry["url"] = toml_edit::value(url.clone());
+                if let Some(env_var) = bearer_token_env_var {
+                    entry["bearer_token_env_var"] = toml_edit::value(env_var.clone());
+                }
+                if let Some(headers) = http_headers
+                    && !headers.is_empty()
+                {
+                    let mut table = TomlTable::new();
+                    table.set_implicit(false);
+                    let mut pairs: Vec<_> = headers.iter().collect();
+                    pairs.sort_by(|(a, _), (b, _)| a.cmp(b));
+                    for (key, value) in pairs {
+                        table.insert(key, toml_edit::value(value.clone()));
+                    }
+                    entry["http_headers"] = TomlItem::Table(table);
+                }
+                if let Some(headers) = env_http_headers
+                    && !headers.is_empty()
+                {
+                    let mut table = TomlTable::new();
+                    table.set_implicit(false);
+                    let mut pairs: Vec<_> = headers.iter().collect();
+                    pairs.sort_by(|(a, _), (b, _)| a.cmp(b));
+                    for (key, value) in pairs {
+                        table.insert(key, toml_edit::value(value.clone()));
+                    }
+                    entry["env_http_headers"] = TomlItem::Table(table);
+                }
+            }
+        }
+
+        if !config.enabled {
+            entry["enabled"] = toml_edit::value(false);
+        }
+
+        if let Some(timeout) = config.startup_timeout_sec {
+            entry["startup_timeout_sec"] = toml_edit::value(timeout.as_secs_f64());
+        }
+
+        if let Some(timeout) = config.tool_timeout_sec {
+            entry["tool_timeout_sec"] =
+                toml_edit::value(crate::config::types::mcp_tool_timeout_secs_value(timeout));
+        }
+
+        doc["mcp_servers"][name.as_str()] = TomlItem::Table(entry);
+    }
+}
+
+pub fn write_global_mcp_servers(
+    codex_home: &Path,
+    servers: &BTreeMap<String, McpServerConfig>,
+) -> std::io::Result<()> {
+    let config_path = codex_home.join(CONFIG_TOML_FILE);
+    let mut doc = match std::fs::read_to_string(&config_path) {
+        Ok(contents) => contents
+            .parse::<DocumentMut>()
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => DocumentMut::new(),
+        Err(e) => return Err(e),
+    };
+
+    write_mcp_servers_to_document(&mut doc, servers);
+
+    std::fs::create_dir_all(codex_home)?;
+    let tmp_file = NamedTempFile::new_in(codex_home)?;
+    std::fs::write(tmp_file.path(), doc.to_string())?;
+    tmp_file.persist(config_path).map_err(|err| err.error)?;
 
     Ok(())
 }
@@ -1968,6 +2107,7 @@ mod tests {
     use crate::config::edit::apply_blocking;
     use crate::config::types::FeedbackConfigToml;
     use crate::config::types::HistoryPersistence;
+    use crate::config::types::MCP_TOOL_TIMEOUT_NO_TIMEOUT_SENTINEL;
     use crate::config::types::McpServerTransportConfig;
     use crate::config::types::NotificationMethod;
     use crate::config::types::Notifications;
@@ -2952,6 +3092,54 @@ profile = "project"
         )?;
         let loaded = load_global_mcp_servers(codex_home.path()).await?;
         assert!(loaded.is_empty());
+
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn replace_mcp_servers_supports_tool_timeout_sec_minus_one() -> anyhow::Result<()> {
+        let codex_home = TempDir::new()?;
+
+        let mut servers = BTreeMap::new();
+        servers.insert(
+            "docs".to_string(),
+            McpServerConfig {
+                transport: McpServerTransportConfig::Stdio {
+                    command: "echo".to_string(),
+                    args: vec!["hello".to_string()],
+                    env: None,
+                    env_vars: Vec::new(),
+                    cwd: None,
+                },
+                enabled: true,
+                required: false,
+                disabled_reason: None,
+                startup_timeout_sec: Some(Duration::from_secs(3)),
+                tool_timeout_sec: Some(MCP_TOOL_TIMEOUT_NO_TIMEOUT_SENTINEL),
+                enabled_tools: None,
+                disabled_tools: None,
+                scopes: None,
+            },
+        );
+
+        apply_blocking(
+            codex_home.path(),
+            None,
+            &[ConfigEdit::ReplaceMcpServers(servers.clone())],
+        )?;
+
+        let raw = std::fs::read_to_string(codex_home.path().join(CONFIG_TOML_FILE))?;
+        assert!(
+            raw.contains("tool_timeout_sec = -1"),
+            "expected tool_timeout_sec = -1 in config, got:\n{raw}"
+        );
+
+        let loaded = load_global_mcp_servers(codex_home.path()).await?;
+        let docs = loaded.get("docs").expect("docs entry");
+        assert_eq!(
+            docs.tool_timeout_sec,
+            Some(MCP_TOOL_TIMEOUT_NO_TIMEOUT_SENTINEL)
+        );
 
         Ok(())
     }
