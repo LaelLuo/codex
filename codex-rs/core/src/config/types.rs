@@ -39,6 +39,22 @@ impl fmt::Display for McpServerDisabledReason {
     }
 }
 
+/// Sentinel value used to represent `tool_timeout_sec = -1` in config files.
+///
+/// We use a sentinel `Duration` so the config can represent three states:
+/// - `None`: use the default timeout
+/// - `Some(duration)`: explicit timeout
+/// - `Some(MCP_TOOL_TIMEOUT_NO_TIMEOUT_SENTINEL)`: disable timeouts
+pub const MCP_TOOL_TIMEOUT_NO_TIMEOUT_SENTINEL: Duration = Duration::MAX;
+
+pub fn mcp_tool_timeout_secs_value(timeout: Duration) -> f64 {
+    if timeout == MCP_TOOL_TIMEOUT_NO_TIMEOUT_SENTINEL {
+        -1.0
+    } else {
+        timeout.as_secs_f64()
+    }
+}
+
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct McpServerConfig {
     #[serde(flatten)]
@@ -227,6 +243,7 @@ pub enum McpServerTransportConfig {
 }
 
 mod option_duration_secs {
+    use super::MCP_TOOL_TIMEOUT_NO_TIMEOUT_SENTINEL;
     use serde::Deserialize;
     use serde::Deserializer;
     use serde::Serializer;
@@ -237,7 +254,13 @@ mod option_duration_secs {
         S: Serializer,
     {
         match value {
-            Some(duration) => serializer.serialize_some(&duration.as_secs_f64()),
+            Some(duration) => {
+                if *duration == MCP_TOOL_TIMEOUT_NO_TIMEOUT_SENTINEL {
+                    serializer.serialize_some(&-1.0)
+                } else {
+                    serializer.serialize_some(&duration.as_secs_f64())
+                }
+            }
             None => serializer.serialize_none(),
         }
     }
@@ -247,8 +270,16 @@ mod option_duration_secs {
         D: Deserializer<'de>,
     {
         let secs = Option::<f64>::deserialize(deserializer)?;
-        secs.map(|secs| Duration::try_from_secs_f64(secs).map_err(serde::de::Error::custom))
-            .transpose()
+        match secs {
+            None => Ok(None),
+            Some(-1.0) => Ok(Some(MCP_TOOL_TIMEOUT_NO_TIMEOUT_SENTINEL)),
+            Some(secs) if secs < 0.0 => Err(serde::de::Error::custom(
+                "duration seconds must be >= 0, or -1 to disable timeouts",
+            )),
+            Some(secs) => Duration::try_from_secs_f64(secs)
+                .map(Some)
+                .map_err(serde::de::Error::custom),
+        }
     }
 }
 
