@@ -1202,7 +1202,7 @@ async fn test_tail_handles_short_sessions() -> Result<()> {
     let file_path = day_dir.join(format!("rollout-{ts}-{uuid}.jsonl"));
     let mut file = File::create(&file_path)?;
 
-    let conversation_id = ConversationId::from_string(&uuid.to_string())?;
+    let conversation_id = ThreadId::from_string(&uuid.to_string())?;
     let meta_line = RolloutLine {
         timestamp: ts.to_string(),
         item: RolloutItem::SessionMeta(SessionMetaLine {
@@ -1227,6 +1227,8 @@ async fn test_tail_handles_short_sessions() -> Result<()> {
         item: RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
             message: "hi".into(),
             images: None,
+            local_images: Vec::new(),
+            text_elements: Vec::new(),
         })),
     };
     writeln!(file, "{}", serde_json::to_string(&user_event_line)?)?;
@@ -1240,6 +1242,8 @@ async fn test_tail_handles_short_sessions() -> Result<()> {
                 content: vec![ContentItem::OutputText {
                     text: format!("short-{idx}"),
                 }],
+                end_turn: None,
+                phase: None,
             }),
         };
         writeln!(file, "{}", serde_json::to_string(&response_line)?)?;
@@ -1247,10 +1251,11 @@ async fn test_tail_handles_short_sessions() -> Result<()> {
     drop(file);
 
     let provider_filter = provider_vec(&[TEST_PROVIDER]);
-    let page = get_conversations(
+    let page = get_threads(
         home,
         1,
         None,
+        ThreadSortKey::CreatedAt,
         INTERACTIVE_SESSION_SOURCES,
         Some(provider_filter.as_slice()),
         TEST_PROVIDER,
@@ -1283,7 +1288,7 @@ async fn test_tail_skips_trailing_non_responses() -> Result<()> {
     let file_path = day_dir.join(format!("rollout-{ts}-{uuid}.jsonl"));
     let mut file = File::create(&file_path)?;
 
-    let conversation_id = ConversationId::from_string(&uuid.to_string())?;
+    let conversation_id = ThreadId::from_string(&uuid.to_string())?;
     let meta_line = RolloutLine {
         timestamp: ts.to_string(),
         item: RolloutItem::SessionMeta(SessionMetaLine {
@@ -1308,6 +1313,8 @@ async fn test_tail_skips_trailing_non_responses() -> Result<()> {
         item: RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
             message: "hello".into(),
             images: None,
+            local_images: Vec::new(),
+            text_elements: Vec::new(),
         })),
     };
     writeln!(file, "{}", serde_json::to_string(&user_event_line)?)?;
@@ -1321,6 +1328,8 @@ async fn test_tail_skips_trailing_non_responses() -> Result<()> {
                 content: vec![ContentItem::OutputText {
                     text: format!("response-{idx}"),
                 }],
+                end_turn: None,
+                phase: None,
             }),
         };
         writeln!(file, "{}", serde_json::to_string(&response_line)?)?;
@@ -1343,10 +1352,11 @@ async fn test_tail_skips_trailing_non_responses() -> Result<()> {
     drop(file);
 
     let provider_filter = provider_vec(&[TEST_PROVIDER]);
-    let page = get_conversations(
+    let page = get_threads(
         home,
         1,
         None,
+        ThreadSortKey::CreatedAt,
         INTERACTIVE_SESSION_SOURCES,
         Some(provider_filter.as_slice()),
         TEST_PROVIDER,

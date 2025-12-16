@@ -770,11 +770,18 @@ mod tests {
             .expect("session");
 
         session.update_query("file-0");
-        let completed = reporter.wait_for_complete(Duration::from_secs(5));
+        // This test used to assert that at least one update is observed before the directory
+        // walk completes. That ordering is inherently racy: on a fast filesystem, the walk can
+        // complete before the first tick emits an update.
+        //
+        // What we need to guarantee is that:
+        // - the session emits at least one update for the query, and
+        // - the session completes in a reasonable amount of time.
+        assert!(reporter.wait_for_updates_at_least(1, Duration::from_secs(5)));
+        assert!(reporter.wait_for_complete(Duration::from_secs(5)));
 
-        assert!(completed);
-        let updates = reporter.updates();
-        assert!(updates.iter().any(|snapshot| !snapshot.walk_complete));
+        let first = reporter.updates().first().cloned().expect("update");
+        assert_eq!(first.query, "file-0");
     }
 
     #[test]

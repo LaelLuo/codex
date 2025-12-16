@@ -75,7 +75,6 @@ use tempfile::NamedTempFile;
 use tempfile::tempdir;
 
 use crate::config::profile::ConfigProfile;
-use crate::config::types::McpServerTransportConfig;
 use toml::Value as TomlValue;
 use toml_edit::Array as TomlArray;
 use toml_edit::DocumentMut;

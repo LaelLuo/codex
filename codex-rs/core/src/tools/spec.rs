@@ -485,7 +485,8 @@ fn create_spawn_agent_tool() -> ToolSpec {
             properties,
             required: Some(vec!["message".to_string()]),
             additional_properties: Some(false.into()),
-        },
+        }
+        .into(),
     })
 }
 
@@ -523,7 +524,8 @@ fn create_send_input_tool() -> ToolSpec {
             properties,
             required: Some(vec!["id".to_string(), "message".to_string()]),
             additional_properties: Some(false.into()),
-        },
+        }
+        .into(),
     })
 }
 
@@ -557,7 +559,8 @@ fn create_wait_tool() -> ToolSpec {
             properties,
             required: Some(vec!["ids".to_string()]),
             additional_properties: Some(false.into()),
-        },
+        }
+        .into(),
     })
 }
 
@@ -638,7 +641,8 @@ fn create_request_user_input_tool() -> ToolSpec {
             properties,
             required: Some(vec!["questions".to_string()]),
             additional_properties: Some(false.into()),
-        },
+        }
+        .into(),
     })
 }
 
@@ -660,7 +664,8 @@ fn create_get_memory_tool() -> ToolSpec {
             properties,
             required: Some(vec!["memory_id".to_string()]),
             additional_properties: Some(false.into()),
-        },
+        }
+        .into(),
     })
 }
 
@@ -682,7 +687,8 @@ fn create_close_agent_tool() -> ToolSpec {
             properties,
             required: Some(vec!["id".to_string()]),
             additional_properties: Some(false.into()),
-        },
+        }
+        .into(),
     })
 }
 
@@ -2467,44 +2473,37 @@ mod tests {
     #[test]
     fn test_mcp_tool_with_all_of_schema_is_supported() {
         let config = test_config();
-        let model_family = ModelsManager::construct_model_family_offline("gpt-5-codex", &config);
+        let model_info = ModelsManager::construct_model_info_offline("gpt-5-codex", &config);
         let mut features = Features::with_defaults();
         features.disable(Feature::ApplyPatchFreeform);
         features.enable(Feature::WebSearchRequest);
-        features.enable(Feature::ViewImageTool);
         features.enable(Feature::UnifiedExec);
 
         let tools_config = ToolsConfig::new(&ToolsConfigParams {
-            model_family: &model_family,
+            model_info: &model_info,
             features: &features,
+            web_search_mode: Some(WebSearchMode::Live),
         });
 
-        let (tools, _) = build_specs(
-            &tools_config,
-            Some(HashMap::from([(
-                "dash/value".to_string(),
-                mcp_types::Tool {
-                    name: "value".to_string(),
-                    input_schema: ToolInputSchema {
-                        properties: Some(serde_json::json!({
-                            "value": {
-                                "allOf": [
-                                    { "type": "string" },
-                                    { "type": "number" }
-                                ]
-                            }
-                        })),
-                        required: None,
-                        r#type: "object".to_string(),
-                    },
-                    output_schema: None,
-                    title: None,
-                    annotations: None,
-                    description: Some("AllOf Value".to_string()),
-                },
-            )])),
-        )
-        .build();
+        let tools_map: HashMap<String, rmcp::model::Tool> = HashMap::from([(
+            "dash/value".to_string(),
+            mcp_tool(
+                "value",
+                "AllOf Value",
+                serde_json::json!({
+                    "type": "object",
+                    "properties": {
+                        "value": {
+                            "allOf": [
+                                { "type": "string" },
+                                { "type": "number" }
+                            ]
+                        }
+                    }
+                }),
+            ),
+        )]);
+        let (tools, _) = build_specs(&tools_config, Some(tools_map), &[]).build();
 
         assert_contains_tool_names(
             &tools,
@@ -2553,39 +2552,32 @@ mod tests {
     #[test]
     fn test_mcp_tool_with_ref_schema_is_supported() {
         let config = test_config();
-        let model_family = ModelsManager::construct_model_family_offline("gpt-5-codex", &config);
+        let model_info = ModelsManager::construct_model_info_offline("gpt-5-codex", &config);
         let mut features = Features::with_defaults();
         features.disable(Feature::ApplyPatchFreeform);
         features.enable(Feature::WebSearchRequest);
-        features.enable(Feature::ViewImageTool);
         features.enable(Feature::UnifiedExec);
 
         let tools_config = ToolsConfig::new(&ToolsConfigParams {
-            model_family: &model_family,
+            model_info: &model_info,
             features: &features,
+            web_search_mode: Some(WebSearchMode::Live),
         });
 
-        let (tools, _) = build_specs(
-            &tools_config,
-            Some(HashMap::from([(
-                "dash/value".to_string(),
-                mcp_types::Tool {
-                    name: "value".to_string(),
-                    input_schema: ToolInputSchema {
-                        properties: Some(serde_json::json!({
-                            "value": { "$ref": "#/definitions/value" }
-                        })),
-                        required: None,
-                        r#type: "object".to_string(),
-                    },
-                    output_schema: None,
-                    title: None,
-                    annotations: None,
-                    description: Some("Ref Value".to_string()),
-                },
-            )])),
-        )
-        .build();
+        let tools_map: HashMap<String, rmcp::model::Tool> = HashMap::from([(
+            "dash/value".to_string(),
+            mcp_tool(
+                "value",
+                "Ref Value",
+                serde_json::json!({
+                    "type": "object",
+                    "properties": {
+                        "value": { "$ref": "#/definitions/value" }
+                    }
+                }),
+            ),
+        )]);
+        let (tools, _) = build_specs(&tools_config, Some(tools_map), &[]).build();
 
         assert_contains_tool_names(
             &tools,
