@@ -14,6 +14,7 @@ use codex_core::config::load_global_mcp_servers;
 use codex_core::config::load_project_mcp_servers;
 use codex_core::config::types::McpServerConfig;
 use codex_core::config::types::McpServerTransportConfig;
+use codex_core::config::types::mcp_tool_timeout_secs_value;
 use codex_core::config::write_project_mcp_servers;
 use codex_core::features::Feature;
 use codex_core::git_info::resolve_root_git_project_for_trust;
@@ -524,7 +525,7 @@ async fn run_list(config_overrides: &CliConfigOverrides, list_args: ListArgs) ->
                         .map(|timeout| timeout.as_secs_f64()),
                     "tool_timeout_sec": cfg
                         .tool_timeout_sec
-                        .map(|timeout| timeout.as_secs_f64()),
+                        .map(mcp_tool_timeout_secs_value),
                     "auth_status": auth_status,
                 })
             })
@@ -769,7 +770,7 @@ async fn run_get(config_overrides: &CliConfigOverrides, get_args: GetArgs) -> Re
                 .map(|timeout| timeout.as_secs_f64()),
             "tool_timeout_sec": server
                 .tool_timeout_sec
-                .map(|timeout| timeout.as_secs_f64()),
+                .map(mcp_tool_timeout_secs_value),
         }))?;
         println!("{output}");
         return Ok(());
@@ -864,7 +865,10 @@ async fn run_get(config_overrides: &CliConfigOverrides, get_args: GetArgs) -> Re
         println!("  startup_timeout_sec: {}", timeout.as_secs_f64());
     }
     if let Some(timeout) = server.tool_timeout_sec {
-        println!("  tool_timeout_sec: {}", timeout.as_secs_f64());
+        println!(
+            "  tool_timeout_sec: {}",
+            mcp_tool_timeout_secs_value(timeout)
+        );
     }
     println!("  remove: codex mcp remove {}", get_args.name);
 

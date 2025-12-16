@@ -62,6 +62,7 @@ use tracing::instrument;
 use tracing::warn;
 
 use crate::codex::INITIAL_SUBMIT_ID;
+use crate::config::types::MCP_TOOL_TIMEOUT_NO_TIMEOUT_SENTINEL;
 use crate::config::types::McpServerConfig;
 use crate::config::types::McpServerTransportConfig;
 
@@ -223,11 +224,16 @@ impl AsyncManagedClient {
 
             let client =
                 Arc::new(make_rmcp_client(&server_name, config.transport, store_mode).await?);
+            let tool_timeout = match config.tool_timeout_sec {
+                None => Some(DEFAULT_TOOL_TIMEOUT),
+                Some(timeout) if timeout == MCP_TOOL_TIMEOUT_NO_TIMEOUT_SENTINEL => None,
+                Some(timeout) => Some(timeout),
+            };
             match start_server_task(
                 server_name,
                 client,
                 config.startup_timeout_sec.or(Some(DEFAULT_STARTUP_TIMEOUT)),
-                config.tool_timeout_sec.unwrap_or(DEFAULT_TOOL_TIMEOUT),
+                tool_timeout,
                 tool_filter,
                 tx_event,
                 elicitation_requests,
@@ -760,7 +766,7 @@ async fn start_server_task(
     server_name: String,
     client: Arc<RmcpClient>,
     startup_timeout: Option<Duration>, // TODO: cancel_token should handle this.
-    tool_timeout: Duration,
+    tool_timeout: Option<Duration>,
     tool_filter: ToolFilter,
     tx_event: Sender<Event>,
     elicitation_requests: ElicitationRequestManager,
@@ -807,7 +813,7 @@ async fn start_server_task(
     let managed = ManagedClient {
         client: Arc::clone(&client),
         tools,
-        tool_timeout: Some(tool_timeout),
+        tool_timeout,
         tool_filter,
         server_supports_sandbox_state_capability,
     };
