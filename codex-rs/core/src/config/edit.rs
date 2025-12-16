@@ -148,7 +148,8 @@ mod document_helpers {
             entry["startup_timeout_sec"] = value(timeout.as_secs_f64());
         }
         if let Some(timeout) = config.tool_timeout_sec {
-            entry["tool_timeout_sec"] = value(timeout.as_secs_f64());
+            entry["tool_timeout_sec"] =
+                value(crate::config::types::mcp_tool_timeout_secs_value(timeout));
         }
         if let Some(enabled_tools) = &config.enabled_tools
             && !enabled_tools.is_empty()

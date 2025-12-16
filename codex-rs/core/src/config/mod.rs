@@ -575,7 +575,8 @@ fn write_mcp_servers_to_document(
         }
 
         if let Some(timeout) = config.tool_timeout_sec {
-            entry["tool_timeout_sec"] = toml_edit::value(timeout.as_secs_f64());
+            entry["tool_timeout_sec"] =
+                toml_edit::value(crate::config::types::mcp_tool_timeout_secs_value(timeout));
         }
 
         doc["mcp_servers"][name.as_str()] = TomlItem::Table(entry);
@@ -1604,6 +1605,7 @@ mod tests {
     use crate::config::edit::ConfigEditsBuilder;
     use crate::config::edit::apply_blocking;
     use crate::config::types::HistoryPersistence;
+    use crate::config::types::MCP_TOOL_TIMEOUT_NO_TIMEOUT_SENTINEL;
     use crate::config::types::McpServerTransportConfig;
     use crate::config::types::Notifications;
     use crate::features::Feature;
@@ -2198,6 +2200,51 @@ trust_level = "trusted"
         )?;
         let loaded = load_global_mcp_servers(codex_home.path()).await?;
         assert!(loaded.is_empty());
+
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn replace_mcp_servers_supports_tool_timeout_sec_minus_one() -> anyhow::Result<()> {
+        let codex_home = TempDir::new()?;
+
+        let mut servers = BTreeMap::new();
+        servers.insert(
+            "docs".to_string(),
+            McpServerConfig {
+                transport: McpServerTransportConfig::Stdio {
+                    command: "echo".to_string(),
+                    args: vec!["hello".to_string()],
+                    env: None,
+                    env_vars: Vec::new(),
+                    cwd: None,
+                },
+                enabled: true,
+                startup_timeout_sec: Some(Duration::from_secs(3)),
+                tool_timeout_sec: Some(MCP_TOOL_TIMEOUT_NO_TIMEOUT_SENTINEL),
+                enabled_tools: None,
+                disabled_tools: None,
+            },
+        );
+
+        apply_blocking(
+            codex_home.path(),
+            None,
+            &[ConfigEdit::ReplaceMcpServers(servers.clone())],
+        )?;
+
+        let raw = std::fs::read_to_string(codex_home.path().join(CONFIG_TOML_FILE))?;
+        assert!(
+            raw.contains("tool_timeout_sec = -1"),
+            "expected tool_timeout_sec = -1 in config, got:\n{raw}"
+        );
+
+        let loaded = load_global_mcp_servers(codex_home.path()).await?;
+        let docs = loaded.get("docs").expect("docs entry");
+        assert_eq!(
+            docs.tool_timeout_sec,
+            Some(MCP_TOOL_TIMEOUT_NO_TIMEOUT_SENTINEL)
+        );
 
         Ok(())
     }
