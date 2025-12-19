@@ -321,11 +321,16 @@ mod tests {
             return;
         }
 
-        assert!(is_known_safe_command(&vec_str(&[
-            r"C:\Program Files\PowerShell\7\pwsh.exe",
-            "-Command",
-            "Get-Location",
-        ])));
+        let Some(pwsh) = crate::powershell::try_find_pwsh_executable_blocking() else {
+            return;
+        };
+
+        let command = vec![
+            pwsh.as_path().to_str().unwrap().to_string(),
+            "-Command".to_string(),
+            "Get-Location".to_string(),
+        ];
+        assert!(is_known_safe_command(&command));
     }
 
     #[test]
