@@ -366,6 +366,7 @@ impl Codex {
             },
         };
         let session_configuration = SessionConfiguration {
+            model_provider_id: config.model_provider_id.clone(),
             provider: config.model_provider.clone(),
             collaboration_mode,
             model_reasoning_summary: config.model_reasoning_summary,
@@ -593,6 +594,7 @@ impl TurnContext {
 #[derive(Clone)]
 pub(crate) struct SessionConfiguration {
     /// Provider identifier ("openai", "openrouter", ...).
+    model_provider_id: String,
     provider: ModelProviderInfo,
 
     collaboration_mode: CollaborationMode,
@@ -647,7 +649,7 @@ impl SessionConfiguration {
     fn thread_config_snapshot(&self) -> ThreadConfigSnapshot {
         ThreadConfigSnapshot {
             model: self.collaboration_mode.model().to_string(),
-            model_provider_id: self.original_config_do_not_use.model_provider_id.clone(),
+            model_provider_id: self.model_provider_id.clone(),
             approval_policy: self.approval_policy.value(),
             sandbox_policy: self.sandbox_policy.get().clone(),
             cwd: self.cwd.clone(),
@@ -659,6 +661,29 @@ impl SessionConfiguration {
 
     pub(crate) fn apply(&self, updates: &SessionSettingsUpdate) -> ConstraintResult<Self> {
         let mut next_configuration = self.clone();
+        if let Some(model_provider_id) = updates.model_provider_id.clone() {
+            let Some(provider) = next_configuration
+                .original_config_do_not_use
+                .model_providers
+                .get(&model_provider_id)
+            else {
+                let mut allowed = next_configuration
+                    .original_config_do_not_use
+                    .model_providers
+                    .keys()
+                    .cloned()
+                    .collect::<Vec<_>>();
+                allowed.sort();
+                return Err(crate::config::ConstraintError::InvalidValue {
+                    field_name: "model_provider_id",
+                    candidate: model_provider_id,
+                    allowed: format!("[{}]", allowed.join(", ")),
+                    requirement_source: crate::config_loader::RequirementSource::Unknown,
+                });
+            };
+            next_configuration.model_provider_id = model_provider_id;
+            next_configuration.provider = provider.clone();
+        }
         if let Some(collaboration_mode) = updates.collaboration_mode.clone() {
             next_configuration.collaboration_mode = collaboration_mode;
         }
@@ -692,6 +717,7 @@ pub(crate) struct SessionSettingsUpdate {
     pub(crate) windows_sandbox_level: Option<WindowsSandboxLevel>,
     pub(crate) collaboration_mode: Option<CollaborationMode>,
     pub(crate) reasoning_summary: Option<ReasoningSummaryConfig>,
+    pub(crate) model_provider_id: Option<String>,
     pub(crate) final_output_json_schema: Option<Option<Value>>,
     pub(crate) personality: Option<Personality>,
 }
@@ -729,6 +755,8 @@ impl Session {
         // todo(aibrahim): store this state somewhere else so we don't need to mut config
         let config = session_configuration.original_config_do_not_use.clone();
         let mut per_turn_config = (*config).clone();
+        per_turn_config.model_provider_id = session_configuration.model_provider_id.clone();
+        per_turn_config.model_provider = session_configuration.provider.clone();
         per_turn_config.model_reasoning_effort =
             session_configuration.collaboration_mode.reasoning_effort();
         per_turn_config.model_reasoning_summary = session_configuration.model_reasoning_summary;
@@ -1067,7 +1095,7 @@ impl Session {
             file_watcher,
             agent_control,
             state_db: state_db_ctx.clone(),
-            model_client: ModelClient::new(
+            model_client: Mutex::new(ModelClient::new(
                 Some(Arc::clone(&auth_manager)),
                 conversation_id,
                 session_configuration.provider.clone(),
@@ -1079,7 +1107,7 @@ impl Session {
                 config.features.enabled(Feature::EnableRequestCompression),
                 config.features.enabled(Feature::RuntimeMetrics),
                 Self::build_model_client_beta_features_header(config.as_ref()),
-            ),
+            )),
         };
 
         let sess = Arc::new(Session {
@@ -1097,10 +1125,13 @@ impl Session {
         // Warm a websocket in the background so the first turn can reuse it.
         // This performs only connection setup; user input is still sent later via response.create
         // when submit_turn() runs.
-        sess.services.model_client.pre_establish_connection(
-            sess.services.otel_manager.clone(),
-            session_configuration.cwd.clone(),
-        );
+        {
+            let client = sess.services.model_client.lock().await;
+            client.pre_establish_connection(
+                sess.services.otel_manager.clone(),
+                session_configuration.cwd.clone(),
+            );
+        }
 
         // Dispatch the SessionConfiguredEvent first and then report any errors.
         // If resuming, include converted initial messages in the payload so UIs can render them immediately.
@@ -1359,18 +1390,46 @@ impl Session {
         &self,
         updates: SessionSettingsUpdate,
     ) -> ConstraintResult<()> {
-        let mut state = self.state.lock().await;
+        let updated_configuration = {
+            let mut state = self.state.lock().await;
+            let previous_provider_id = state.session_configuration.model_provider_id.clone();
+            match state.session_configuration.apply(&updates) {
+                Ok(updated) => {
+                    let provider_changed = updated.model_provider_id != previous_provider_id;
+                    state.session_configuration = updated.clone();
+                    (provider_changed, updated)
+                }
+                Err(err) => {
+                    warn!("rejected session settings update: {err}");
+                    return Err(err);
+                }
+            }
+        };
 
-        match state.session_configuration.apply(&updates) {
-            Ok(updated) => {
-                state.session_configuration = updated;
-                Ok(())
-            }
-            Err(err) => {
-                warn!("rejected session settings update: {err}");
-                Err(err)
-            }
+        if updated_configuration.0 {
+            self.refresh_model_client(&updated_configuration.1).await;
         }
+
+        Ok(())
+    }
+
+    async fn refresh_model_client(&self, session_configuration: &SessionConfiguration) {
+        let config = session_configuration.original_config_do_not_use.as_ref();
+        let updated = ModelClient::new(
+            Some(Arc::clone(&self.services.auth_manager)),
+            self.conversation_id,
+            session_configuration.provider.clone(),
+            session_configuration.session_source.clone(),
+            config.model_verbosity,
+            config.features.enabled(Feature::ResponsesWebsockets)
+                || config.features.enabled(Feature::ResponsesWebsocketsV2),
+            config.features.enabled(Feature::ResponsesWebsocketsV2),
+            config.features.enabled(Feature::EnableRequestCompression),
+            config.features.enabled(Feature::RuntimeMetrics),
+            Session::build_model_client_beta_features_header(config),
+        );
+
+        *self.services.model_client.lock().await = updated;
     }
 
     pub(crate) async fn new_turn_with_sub_id(
@@ -1378,14 +1437,16 @@ impl Session {
         sub_id: String,
         updates: SessionSettingsUpdate,
     ) -> ConstraintResult<Arc<TurnContext>> {
-        let (session_configuration, sandbox_policy_changed) = {
+        let (session_configuration, sandbox_policy_changed, provider_changed) = {
             let mut state = self.state.lock().await;
+            let previous_provider_id = state.session_configuration.model_provider_id.clone();
             match state.session_configuration.clone().apply(&updates) {
                 Ok(next) => {
                     let sandbox_policy_changed =
                         state.session_configuration.sandbox_policy != next.sandbox_policy;
+                    let provider_changed = next.model_provider_id != previous_provider_id;
                     state.session_configuration = next.clone();
-                    (next, sandbox_policy_changed)
+                    (next, sandbox_policy_changed, provider_changed)
                 }
                 Err(err) => {
                     drop(state);
@@ -1401,6 +1462,10 @@ impl Session {
                 }
             }
         };
+
+        if provider_changed {
+            self.refresh_model_client(&session_configuration).await;
+        }
 
         Ok(self
             .new_turn_from_configuration(
@@ -2685,6 +2750,7 @@ async fn submission_loop(sess: Arc<Session>, config: Arc<Config>, rx_sub: Receiv
                 sandbox_policy,
                 windows_sandbox_level,
                 model,
+                model_provider_id,
                 effort,
                 summary,
                 collaboration_mode,
@@ -2710,6 +2776,7 @@ async fn submission_loop(sess: Arc<Session>, config: Arc<Config>, rx_sub: Receiv
                         windows_sandbox_level,
                         collaboration_mode: Some(collaboration_mode),
                         reasoning_summary: summary,
+                        model_provider_id,
                         personality,
                         ..Default::default()
                     },
@@ -2924,6 +2991,7 @@ mod handlers {
                         windows_sandbox_level: None,
                         collaboration_mode,
                         reasoning_summary: Some(summary),
+                        model_provider_id: None,
                         final_output_json_schema: Some(final_output_json_schema),
                         personality,
                     },
@@ -3797,7 +3865,13 @@ pub(crate) async fn run_turn(
     let turn_metadata_header = turn_context.resolve_turn_metadata_header().await;
     // `ModelClientSession` is turn-scoped and caches WebSocket + sticky routing state, so we reuse
     // one instance across retries within this turn.
-    let mut client_session = sess.services.model_client.new_session();
+    let mut client_session = sess
+        .services
+        .model_client
+        .lock()
+        .await
+        .clone()
+        .new_session();
 
     loop {
         // Note that pending_input would be something like a message the user
@@ -5474,6 +5548,7 @@ mod tests {
             },
         };
         let session_configuration = SessionConfiguration {
+            model_provider_id: config.model_provider_id.clone(),
             provider: config.model_provider.clone(),
             collaboration_mode,
             model_reasoning_summary: config.model_reasoning_summary,
@@ -5557,6 +5632,7 @@ mod tests {
             },
         };
         let session_configuration = SessionConfiguration {
+            model_provider_id: config.model_provider_id.clone(),
             provider: config.model_provider.clone(),
             collaboration_mode,
             model_reasoning_summary: config.model_reasoning_summary,
@@ -5831,6 +5907,7 @@ mod tests {
             },
         };
         let session_configuration = SessionConfiguration {
+            model_provider_id: config.model_provider_id.clone(),
             provider: config.model_provider.clone(),
             collaboration_mode,
             model_reasoning_summary: config.model_reasoning_summary,
@@ -5890,7 +5967,7 @@ mod tests {
             file_watcher,
             agent_control,
             state_db: None,
-            model_client: ModelClient::new(
+            model_client: Mutex::new(ModelClient::new(
                 Some(auth_manager.clone()),
                 conversation_id,
                 session_configuration.provider.clone(),
@@ -5902,7 +5979,7 @@ mod tests {
                 config.features.enabled(Feature::EnableRequestCompression),
                 config.features.enabled(Feature::RuntimeMetrics),
                 Session::build_model_client_beta_features_header(config.as_ref()),
-            ),
+            )),
         };
 
         let turn_context = Session::make_turn_context(
@@ -5963,6 +6040,7 @@ mod tests {
             },
         };
         let session_configuration = SessionConfiguration {
+            model_provider_id: config.model_provider_id.clone(),
             provider: config.model_provider.clone(),
             collaboration_mode,
             model_reasoning_summary: config.model_reasoning_summary,
@@ -6022,7 +6100,7 @@ mod tests {
             file_watcher,
             agent_control,
             state_db: None,
-            model_client: ModelClient::new(
+            model_client: Mutex::new(ModelClient::new(
                 Some(Arc::clone(&auth_manager)),
                 conversation_id,
                 session_configuration.provider.clone(),
@@ -6034,7 +6112,7 @@ mod tests {
                 config.features.enabled(Feature::EnableRequestCompression),
                 config.features.enabled(Feature::RuntimeMetrics),
                 Session::build_model_client_beta_features_header(config.as_ref()),
-            ),
+            )),
         };
 
         let turn_context = Arc::new(Session::make_turn_context(

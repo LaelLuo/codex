@@ -93,6 +93,9 @@ async fn run_remote_compact_task_inner_impl(
     let mut new_history = sess
         .services
         .model_client
+        .lock()
+        .await
+        .clone()
         .compact_conversation_history(
             &prompt,
             &turn_context.model_info,

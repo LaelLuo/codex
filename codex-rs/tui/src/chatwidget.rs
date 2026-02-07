@@ -3291,6 +3291,9 @@ impl ChatWidget {
             SlashCommand::Model => {
                 self.open_model_popup();
             }
+            SlashCommand::Provider => {
+                self.open_provider_popup();
+            }
             SlashCommand::Personality => {
                 self.open_personality_popup();
             }
@@ -4633,6 +4636,7 @@ impl ChatWidget {
                 sandbox_policy: None,
                 windows_sandbox_level: None,
                 model: Some(switch_model.clone()),
+                model_provider_id: None,
                 effort: Some(Some(default_effort)),
                 summary: None,
                 collaboration_mode: None,
@@ -4718,6 +4722,73 @@ impl ChatWidget {
         self.open_model_popup_with_presets(presets);
     }
 
+    pub(crate) fn open_provider_popup(&mut self) {
+        if !self.is_session_configured() {
+            self.add_info_message(
+                "Provider selection is disabled until startup completes.".to_string(),
+                None,
+            );
+            return;
+        }
+
+        let mut entries: Vec<(String, String)> = self
+            .config
+            .model_providers
+            .iter()
+            .map(|(id, info)| (id.clone(), info.name.clone()))
+            .collect();
+
+        entries.sort_by(|(id_a, name_a), (id_b, name_b)| {
+            name_a.cmp(name_b).then_with(|| id_a.cmp(id_b))
+        });
+
+        let current_id = self.config.model_provider_id.clone();
+        let mut items: Vec<SelectionItem> = Vec::with_capacity(entries.len());
+
+        for (id, name) in entries {
+            let is_current = id == current_id;
+            let display_name = if id == name {
+                id.clone()
+            } else {
+                format!("{name} ({id})")
+            };
+
+            let provider_id = id.clone();
+            let actions: Vec<SelectionAction> = vec![Box::new(move |tx| {
+                tx.send(AppEvent::CodexOp(Op::OverrideTurnContext {
+                    cwd: None,
+                    approval_policy: None,
+                    sandbox_policy: None,
+                    windows_sandbox_level: None,
+                    model: None,
+                    model_provider_id: Some(provider_id.clone()),
+                    effort: None,
+                    summary: None,
+                    collaboration_mode: None,
+                    personality: None,
+                }));
+                tx.send(AppEvent::UpdateModelProvider(provider_id.clone()));
+            })];
+
+            items.push(SelectionItem {
+                name: display_name,
+                description: None,
+                is_current,
+                actions,
+                dismiss_on_select: true,
+                ..Default::default()
+            });
+        }
+
+        self.bottom_pane.show_selection_view(SelectionViewParams {
+            title: Some("Select Model Provider".to_string()),
+            subtitle: Some("Applies to this session only.".to_string()),
+            footer_hint: Some(standard_popup_hint_line()),
+            items,
+            ..Default::default()
+        });
+    }
+
     pub(crate) fn open_personality_popup(&mut self) {
         if !self.is_session_configured() {
             self.add_info_message(
@@ -4752,6 +4823,7 @@ impl ChatWidget {
                         approval_policy: None,
                         sandbox_policy: None,
                         model: None,
+                        model_provider_id: None,
                         effort: None,
                         summary: None,
                         collaboration_mode: None,
@@ -5022,6 +5094,7 @@ impl ChatWidget {
                 sandbox_policy: None,
                 windows_sandbox_level: None,
                 model: Some(model_for_action.clone()),
+                model_provider_id: None,
                 effort: Some(effort_for_action),
                 summary: None,
                 collaboration_mode: None,
@@ -5196,6 +5269,7 @@ impl ChatWidget {
                 sandbox_policy: None,
                 windows_sandbox_level: None,
                 model: Some(model.clone()),
+                model_provider_id: None,
                 effort: Some(effort),
                 summary: None,
                 collaboration_mode: None,
@@ -5385,6 +5459,7 @@ impl ChatWidget {
                 sandbox_policy: Some(sandbox_clone.clone()),
                 windows_sandbox_level: None,
                 model: None,
+                model_provider_id: None,
                 effort: None,
                 summary: None,
                 collaboration_mode: None,
@@ -6054,6 +6129,17 @@ impl ChatWidget {
             mask.model = Some(model.to_string());
         }
         self.refresh_model_display();
+    }
+
+    pub(crate) fn set_model_provider(&mut self, provider_id: &str) {
+        if let Some(provider) = self.config.model_providers.get(provider_id) {
+            self.config.model_provider_id = provider_id.to_string();
+            self.config.model_provider = provider.clone();
+        } else {
+            tracing::warn!(
+                "unknown model provider id in ChatWidget::set_model_provider: {provider_id}"
+            );
+        }
     }
 
     pub(crate) fn current_model(&self) -> &str {

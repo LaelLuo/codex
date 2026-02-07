@@ -38,5 +38,5 @@ pub(crate) struct SessionServices {
     pub(crate) agent_control: AgentControl,
     pub(crate) state_db: Option<StateDbHandle>,
     /// Session-scoped model client shared across turns.
-    pub(crate) model_client: ModelClient,
+    pub(crate) model_client: Mutex<ModelClient>,
 }

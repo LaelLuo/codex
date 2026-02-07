@@ -180,6 +180,12 @@ impl ModelsManager {
             return Ok(());
         }
 
+        // ChatGPT-authenticated sessions can always fetch models. Unauthenticated sessions should
+        // only fetch from providers that don't require OpenAI auth (e.g., local / test providers).
+        // Otherwise, fall back to a fresh cache when available.
+        let can_fetch_online = self.auth_manager.auth_mode() == Some(AuthMode::Chatgpt)
+            || !self.provider.requires_openai_auth;
+
         match refresh_strategy {
             RefreshStrategy::Offline => {
                 // Only try to load from cache, never fetch
@@ -191,11 +197,20 @@ impl ModelsManager {
                 if self.try_load_cache().await {
                     return Ok(());
                 }
-                self.fetch_and_update_models().await
+                if can_fetch_online {
+                    self.fetch_and_update_models().await
+                } else {
+                    Ok(())
+                }
             }
             RefreshStrategy::Online => {
-                // Always fetch from network
-                self.fetch_and_update_models().await
+                if can_fetch_online {
+                    // Always fetch from network
+                    self.fetch_and_update_models().await
+                } else {
+                    self.try_load_cache().await;
+                    Ok(())
+                }
             }
         }
     }

@@ -1606,6 +1606,14 @@ impl App {
                 self.chat_widget.set_model(&model);
                 self.refresh_status_line();
             }
+            AppEvent::UpdateModelProvider(provider_id) => {
+                if let Some(provider) = self.config.model_providers.get(&provider_id) {
+                    self.config.model_provider_id = provider_id.clone();
+                    self.config.model_provider = provider.clone();
+                }
+                self.chat_widget.set_model_provider(&provider_id);
+                self.refresh_status_line();
+            }
             AppEvent::UpdateCollaborationMode(mask) => {
                 self.chat_widget.set_collaboration_mask(mask);
                 self.refresh_status_line();
@@ -1809,6 +1817,7 @@ impl App {
                                         sandbox_policy: None,
                                         windows_sandbox_level: Some(windows_sandbox_level),
                                         model: None,
+                                        model_provider_id: None,
                                         effort: None,
                                         summary: None,
                                         collaboration_mode: None,
@@ -1831,6 +1840,7 @@ impl App {
                                         sandbox_policy: Some(preset.sandbox.clone()),
                                         windows_sandbox_level: Some(windows_sandbox_level),
                                         model: None,
+                                        model_provider_id: None,
                                         effort: None,
                                         summary: None,
                                         collaboration_mode: None,
@@ -2058,6 +2068,7 @@ impl App {
                                 sandbox_policy: None,
                                 windows_sandbox_level: Some(windows_sandbox_level),
                                 model: None,
+                                model_provider_id: None,
                                 effort: None,
                                 summary: None,
                                 collaboration_mode: None,

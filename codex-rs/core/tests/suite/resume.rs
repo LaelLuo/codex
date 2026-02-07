@@ -324,6 +324,7 @@ async fn resume_model_switch_is_not_duplicated_after_pre_turn_override() -> Resu
             sandbox_policy: None,
             windows_sandbox_level: None,
             model: Some("gpt-5.1-codex-max".to_string()),
+            model_provider_id: None,
             effort: None,
             summary: None,
             collaboration_mode: None,
