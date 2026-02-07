@@ -552,12 +552,8 @@ pub const FEATURES: &[FeatureSpec] = &[
     FeatureSpec {
         id: Feature::SessionsAcrossProfiles,
         key: "sessions_across_profiles",
-        stage: Stage::Experimental {
-            name: "Sessions across profiles",
-            menu_description: "List sessions across all providers/profiles when resuming or forking.",
-            announcement: "NEW: Resume/fork can now list sessions across profiles. Enable in /experimental and restart Codex!",
-        },
-        default_enabled: false,
+        stage: Stage::Stable,
+        default_enabled: true,
     },
     FeatureSpec {
         id: Feature::Steer,
