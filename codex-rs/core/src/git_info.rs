@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
+use std::process::Stdio;
 
 use crate::util::resolve_path;
 use codex_app_server_protocol::GitSha;
@@ -9,6 +10,7 @@ use codex_protocol::protocol::GitInfo;
 use futures::future::join_all;
 use serde::Deserialize;
 use serde::Serialize;
+use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 use tokio::time::Duration as TokioDuration;
 use tokio::time::timeout;
@@ -254,13 +256,50 @@ pub async fn git_diff_to_remote(cwd: &Path) -> Option<GitDiffToRemote> {
 /// Run a git command with a timeout to prevent blocking on large repositories
 async fn run_git_command_with_timeout(args: &[&str], cwd: &Path) -> Option<std::process::Output> {
     let mut command = Command::new("git");
-    command.args(args).current_dir(cwd).kill_on_drop(true);
-    let result = timeout(GIT_COMMAND_TIMEOUT, command.output()).await;
+    command
+        .args(args)
+        .current_dir(cwd)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
 
-    match result {
-        Ok(Ok(output)) => Some(output),
-        _ => None, // Timeout or error
-    }
+    // `Command::output()` isn't reliably cancellation-safe on all platforms. When wrapped
+    // in `timeout`, a timed-out future can leave the child process running.
+    //
+    // Spawn explicitly so we can guarantee a kill on timeout and avoid leaking many
+    // `git.exe` processes under heavy parallel test loads (notably on Windows).
+    let mut child = command.spawn().ok()?;
+
+    let mut stdout = child.stdout.take()?;
+    let mut stderr = child.stderr.take()?;
+    let stdout_handle = tokio::spawn(async move {
+        let mut buf = Vec::new();
+        let _ = stdout.read_to_end(&mut buf).await;
+        buf
+    });
+    let stderr_handle = tokio::spawn(async move {
+        let mut buf = Vec::new();
+        let _ = stderr.read_to_end(&mut buf).await;
+        buf
+    });
+
+    let status = match timeout(GIT_COMMAND_TIMEOUT, child.wait()).await {
+        Ok(Ok(status)) => status,
+        Ok(Err(_)) | Err(_) => {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            stdout_handle.abort();
+            stderr_handle.abort();
+            return None;
+        }
+    };
+
+    let stdout = stdout_handle.await.ok()?;
+    let stderr = stderr_handle.await.ok()?;
+    Some(std::process::Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 
 async fn get_git_remotes(cwd: &Path) -> Option<Vec<String>> {
