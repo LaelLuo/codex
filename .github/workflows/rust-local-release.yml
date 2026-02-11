@@ -18,7 +18,7 @@ jobs:
   build:
     name: Build - ${{ matrix.runner }} - ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: codex-rs
@@ -56,7 +56,7 @@ jobs:
         run: rustup target add ${{ matrix.target }}
 
       - name: Restore cargo cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~/.cargo/bin/
