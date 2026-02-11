@@ -795,11 +795,16 @@ mod tests {
             .expect("session");
 
         session.update_query("file-0");
+        assert!(reporter.wait_for_updates_at_least(1, Duration::from_secs(5)));
         let completed = reporter.wait_for_complete(Duration::from_secs(5));
 
         assert!(completed);
         let updates = reporter.updates();
-        assert!(updates.iter().any(|snapshot| !snapshot.walk_complete));
+        assert!(
+            updates.iter().any(|snapshot| !snapshot.walk_complete)
+                || (updates.len() == 1 && updates[0].walk_complete),
+            "expected an in-progress snapshot unless the walk finished before the first update"
+        );
     }
 
     #[test]
