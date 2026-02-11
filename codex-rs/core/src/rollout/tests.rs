@@ -1142,11 +1142,10 @@ async fn test_updated_at_uses_file_mtime() -> Result<()> {
     let updated = item
         .updated_at
         .as_deref()
-        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .and_then(|s| chrono::DateTime::<chrono::FixedOffset>::parse_from_rfc3339(s).ok())
         .map(|dt| dt.with_timezone(&chrono::Utc))
         .expect("updated_at set from file mtime");
-    let now = chrono::Utc::now();
-    let age = now - updated;
+    let age = chrono::Utc::now().signed_duration_since(updated);
     assert!(age.num_seconds().abs() < 30);
 
     Ok(())
@@ -1215,7 +1214,7 @@ async fn test_tail_handles_short_sessions() -> Result<()> {
     drop(file);
 
     let provider_filter = provider_vec(&[TEST_PROVIDER]);
-    let page = RolloutRecorder::list_threads(
+    let page = get_threads(
         home,
         1,
         None,
@@ -1230,11 +1229,10 @@ async fn test_tail_handles_short_sessions() -> Result<()> {
     let updated = item
         .updated_at
         .as_deref()
-        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .and_then(|s| chrono::DateTime::<chrono::FixedOffset>::parse_from_rfc3339(s).ok())
         .map(|dt| dt.with_timezone(&chrono::Utc))
         .expect("updated_at set from file mtime");
-    let now = chrono::Utc::now();
-    let age = now - updated;
+    let age = chrono::Utc::now().signed_duration_since(updated);
     assert!(age.num_seconds().abs() < 30);
 
     Ok(())
@@ -1318,7 +1316,7 @@ async fn test_tail_skips_trailing_non_responses() -> Result<()> {
     drop(file);
 
     let provider_filter = provider_vec(&[TEST_PROVIDER]);
-    let page = RolloutRecorder::list_threads(
+    let page = get_threads(
         home,
         1,
         None,
@@ -1333,11 +1331,10 @@ async fn test_tail_skips_trailing_non_responses() -> Result<()> {
     let updated = item
         .updated_at
         .as_deref()
-        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .and_then(|s| chrono::DateTime::<chrono::FixedOffset>::parse_from_rfc3339(s).ok())
         .map(|dt| dt.with_timezone(&chrono::Utc))
         .expect("updated_at set from file mtime");
-    let now = chrono::Utc::now();
-    let age = now - updated;
+    let age = chrono::Utc::now().signed_duration_since(updated);
     assert!(age.num_seconds().abs() < 30);
 
     Ok(())
