@@ -578,8 +578,8 @@ struct ProjectTrustDecision {
 }
 
 impl ProjectTrustDecision {
-    fn is_trusted(&self) -> bool {
-        matches!(self.trust_level, Some(TrustLevel::Trusted))
+    fn is_untrusted(&self) -> bool {
+        matches!(self.trust_level, Some(TrustLevel::Untrusted))
     }
 }
 
@@ -620,19 +620,14 @@ impl ProjectTrustContext {
 
     fn disabled_reason_for_dir(&self, dir: &AbsolutePathBuf) -> Option<String> {
         let decision = self.decision_for_dir(dir);
-        if decision.is_trusted() {
-            return None;
-        }
-
-        let trust_key = decision.trust_key.as_str();
-        let user_config_file = self.user_config_file.as_path().display();
-        match decision.trust_level {
-            Some(TrustLevel::Untrusted) => Some(format!(
+        if decision.is_untrusted() {
+            let trust_key = decision.trust_key.as_str();
+            let user_config_file = self.user_config_file.as_path().display();
+            Some(format!(
                 "{trust_key} is marked as untrusted in {user_config_file}. To load config.toml, mark it trusted."
-            )),
-            _ => Some(format!(
-                "To load config.toml, add {trust_key} as a trusted project in {user_config_file}."
-            )),
+            ))
+        } else {
+            None
         }
     }
 }
@@ -821,7 +816,7 @@ async fn load_project_layers(
                 let config: TomlValue = match toml::from_str(&contents) {
                     Ok(config) => config,
                     Err(e) => {
-                        if decision.is_trusted() {
+                        if !decision.is_untrusted() {
                             let config_file_display = config_file.as_path().display();
                             return Err(io::Error::new(
                                 io::ErrorKind::InvalidData,

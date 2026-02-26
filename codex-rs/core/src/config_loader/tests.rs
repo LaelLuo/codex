@@ -984,11 +984,12 @@ async fn codex_home_within_project_tree_is_not_double_loaded() -> std::io::Resul
 }
 
 #[tokio::test]
-async fn project_layers_disabled_when_untrusted_or_unknown() -> std::io::Result<()> {
+async fn project_layers_disabled_when_untrusted() -> std::io::Result<()> {
     let tmp = tempdir()?;
     let project_root = tmp.path().join("project");
     let nested = project_root.join("child");
     tokio::fs::create_dir_all(nested.join(".codex")).await?;
+    tokio::fs::write(project_root.join(".git"), "gitdir: here").await?;
     tokio::fs::write(
         nested.join(".codex").join(CONFIG_TOML_FILE),
         "foo = \"child\"\n",
@@ -1044,6 +1045,20 @@ async fn project_layers_disabled_when_untrusted_or_unknown() -> std::io::Result<
         Some(&TomlValue::String("user".to_string()))
     );
 
+    Ok(())
+}
+
+#[tokio::test]
+async fn project_layers_enabled_when_trust_unknown() -> std::io::Result<()> {
+    let tmp = tempdir()?;
+    let project_root = tmp.path().join("project");
+    let nested = project_root.join("child");
+    tokio::fs::create_dir_all(nested.join(".codex")).await?;
+    tokio::fs::write(
+        nested.join(".codex").join(CONFIG_TOML_FILE),
+        "foo = \"child\"\n",
+    )
+    .await?;
     let codex_home_unknown = tmp.path().join("home_unknown");
     tokio::fs::create_dir_all(&codex_home_unknown).await?;
     tokio::fs::write(
@@ -1054,7 +1069,7 @@ async fn project_layers_disabled_when_untrusted_or_unknown() -> std::io::Result<
 
     let layers_unknown = load_config_layers_state(
         &codex_home_unknown,
-        Some(cwd),
+        Some(AbsolutePathBuf::from_absolute_path(&nested)?),
         &[] as &[(String, TomlValue)],
         LoaderOverrides::default(),
         CloudRequirementsLoader::default(),
@@ -1069,9 +1084,9 @@ async fn project_layers_disabled_when_untrusted_or_unknown() -> std::io::Result<
         .filter(|layer| matches!(layer.name, super::ConfigLayerSource::Project { .. }))
         .collect();
     assert_eq!(project_layers_unknown.len(), 1);
-    assert!(
-        project_layers_unknown[0].disabled_reason.is_some(),
-        "expected unknown-trust project layer to be disabled"
+    assert_eq!(
+        project_layers_unknown[0].disabled_reason, None,
+        "expected unknown-trust project layer to be enabled"
     );
     assert_eq!(
         project_layers_unknown[0].config.get("foo"),
@@ -1079,14 +1094,14 @@ async fn project_layers_disabled_when_untrusted_or_unknown() -> std::io::Result<
     );
     assert_eq!(
         layers_unknown.effective_config().get("foo"),
-        Some(&TomlValue::String("user".to_string()))
+        Some(&TomlValue::String("child".to_string()))
     );
 
     Ok(())
 }
 
 #[tokio::test]
-async fn invalid_project_config_ignored_when_untrusted_or_unknown() -> std::io::Result<()> {
+async fn invalid_project_config_ignored_when_untrusted() -> std::io::Result<()> {
     let tmp = tempdir()?;
     let project_root = tmp.path().join("project");
     let nested = project_root.join("child");
@@ -1095,58 +1110,69 @@ async fn invalid_project_config_ignored_when_untrusted_or_unknown() -> std::io::
     tokio::fs::write(nested.join(".codex").join(CONFIG_TOML_FILE), "foo =").await?;
 
     let cwd = AbsolutePathBuf::from_absolute_path(&nested)?;
-    let cases = [
-        ("untrusted", Some(TrustLevel::Untrusted)),
-        ("unknown", None),
-    ];
+    let codex_home = tmp.path().join("home_untrusted");
+    tokio::fs::create_dir_all(&codex_home).await?;
+    let config_path = codex_home.join(CONFIG_TOML_FILE);
+    make_config_for_test(&codex_home, &project_root, TrustLevel::Untrusted, None).await?;
+    let config_contents = tokio::fs::read_to_string(&config_path).await?;
+    tokio::fs::write(&config_path, format!("foo = \"user\"\n{config_contents}")).await?;
 
-    for (name, trust_level) in cases {
-        let codex_home = tmp.path().join(format!("home_{name}"));
-        tokio::fs::create_dir_all(&codex_home).await?;
-        let config_path = codex_home.join(CONFIG_TOML_FILE);
-
-        if let Some(trust_level) = trust_level {
-            make_config_for_test(&codex_home, &project_root, trust_level, None).await?;
-            let config_contents = tokio::fs::read_to_string(&config_path).await?;
-            tokio::fs::write(&config_path, format!("foo = \"user\"\n{config_contents}")).await?;
-        } else {
-            tokio::fs::write(&config_path, "foo = \"user\"\n").await?;
-        }
-
-        let layers = load_config_layers_state(
-            &codex_home,
-            Some(cwd.clone()),
-            &[] as &[(String, TomlValue)],
-            LoaderOverrides::default(),
-            CloudRequirementsLoader::default(),
+    let layers = load_config_layers_state(
+        &codex_home,
+        Some(cwd),
+        &[] as &[(String, TomlValue)],
+        LoaderOverrides::default(),
+        CloudRequirementsLoader::default(),
+    )
+    .await?;
+    let project_layers: Vec<_> = layers
+        .get_layers(
+            super::ConfigLayerStackOrdering::HighestPrecedenceFirst,
+            true,
         )
-        .await?;
-        let project_layers: Vec<_> = layers
-            .get_layers(
-                super::ConfigLayerStackOrdering::HighestPrecedenceFirst,
-                true,
-            )
-            .into_iter()
-            .filter(|layer| matches!(layer.name, super::ConfigLayerSource::Project { .. }))
-            .collect();
-        assert_eq!(
-            project_layers.len(),
-            1,
-            "expected one project layer for {name}"
-        );
-        assert!(
-            project_layers[0].disabled_reason.is_some(),
-            "expected {name} project layer to be disabled"
-        );
-        assert_eq!(
-            project_layers[0].config,
-            TomlValue::Table(toml::map::Map::new())
-        );
-        assert_eq!(
-            layers.effective_config().get("foo"),
-            Some(&TomlValue::String("user".to_string()))
-        );
-    }
+        .into_iter()
+        .filter(|layer| matches!(layer.name, super::ConfigLayerSource::Project { .. }))
+        .collect();
+    assert_eq!(project_layers.len(), 1, "expected one project layer");
+    assert!(
+        project_layers[0].disabled_reason.is_some(),
+        "expected project layer to be disabled"
+    );
+    assert_eq!(
+        project_layers[0].config,
+        TomlValue::Table(toml::map::Map::new())
+    );
+    assert_eq!(
+        layers.effective_config().get("foo"),
+        Some(&TomlValue::String("user".to_string()))
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn invalid_project_config_errors_when_trust_unknown() -> std::io::Result<()> {
+    let tmp = tempdir()?;
+    let project_root = tmp.path().join("project");
+    let nested = project_root.join("child");
+    tokio::fs::create_dir_all(nested.join(".codex")).await?;
+    tokio::fs::write(project_root.join(".git"), "gitdir: here").await?;
+    tokio::fs::write(nested.join(".codex").join(CONFIG_TOML_FILE), "foo =").await?;
+
+    let codex_home = tmp.path().join("home_unknown");
+    tokio::fs::create_dir_all(&codex_home).await?;
+    tokio::fs::write(codex_home.join(CONFIG_TOML_FILE), "foo = \"user\"\n").await?;
+
+    let err = load_config_layers_state(
+        &codex_home,
+        Some(AbsolutePathBuf::from_absolute_path(&nested)?),
+        &[] as &[(String, TomlValue)],
+        LoaderOverrides::default(),
+        CloudRequirementsLoader::default(),
+    )
+    .await
+    .expect_err("expected invalid project config to fail for unknown trust");
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
 
     Ok(())
 }
